@@ -86,48 +86,55 @@ class SellerWalletNotifier extends Notifier<SellerWalletState> {
     required String bankCode,
     required String accountNumber,
     required String accountHolderName,
+    required String bankName,
+    required String idempotencyKey,
+    required String warningVersion,
   }) async {
-    if (state.wallet != null && amount > state.wallet!.balance) {
-      state = state.copyWith(errorMessage: 'Số dư khả dụng trong ví không đủ để rút số tiền này.');
+    if (amount < 10000) {
+      state = state.copyWith(errorMessage: 'Minimum withdrawal is 10,000 VND.');
       return false;
     }
-
+    if (state.wallet != null && amount > state.wallet!.balance) {
+      state = state.copyWith(errorMessage: 'Available balance is insufficient.');
+      return false;
+    }
     state = state.copyWith(isSubmittingWithdrawal: true, errorMessage: null);
     try {
-      final newWd = await _repository.requestWithdrawal(
+      await _repository.requestWithdrawal(
         amount: amount,
         bankCode: bankCode,
         accountNumber: accountNumber,
         accountHolderName: accountHolderName,
+        bankName: bankName,
+        idempotencyKey: idempotencyKey,
+        warningVersion: warningVersion,
       );
-
-      // Optimistically update wallet balance and withdrawal list
-      final currentBal = state.wallet?.balance ?? 0.0;
-      final updatedWallet = state.wallet != null
-          ? SellerWalletModel(
-              id: state.wallet!.id,
-              userId: state.wallet!.userId,
-              balance: (currentBal - amount).clamp(0.0, double.infinity),
-              pendingBalance: state.wallet!.pendingBalance,
-              totalWithdrawn: state.wallet!.totalWithdrawn + amount,
-              updatedAt: DateTime.now(),
-            )
-          : null;
-
+      await loadWalletData();
       state = state.copyWith(
         isSubmittingWithdrawal: false,
-        wallet: updatedWallet,
-        withdrawals: [newWd, ...state.withdrawals],
-        successMessage: 'Đã gửi yêu cầu rút tiền thành công! Tiền sẽ về tài khoản sau 1-2 giờ làm việc.',
+        successMessage: 'Withdrawal request sent. Staff is expected to process it within 1-3 business days.',
       );
       return true;
     } catch (e) {
       state = state.copyWith(
         isSubmittingWithdrawal: false,
-        errorMessage: 'Gửi yêu cầu rút tiền thất bại: ${e.toString()}',
+        errorMessage: 'Gá»­i yÃªu cáº§u rÃºt tiá»n tháº¥t báº¡i: ${e.toString()}',
       );
       return false;
     }
+  }
+
+  Future<bool> reportWithdrawalIssue({required String withdrawalId, required String type, required String description}) async {
+    try {
+      await _repository.reportWithdrawalIssue(withdrawalId: withdrawalId, type: type, description: description);
+      await loadWalletData();
+      return true;
+    } catch (_) { return false; }
+  }
+
+  Future<bool> cancelWithdrawal(String withdrawalId) async {
+    try { await _repository.cancelWithdrawal(withdrawalId); await loadWalletData(); return true; }
+    catch (_) { return false; }
   }
 }
 

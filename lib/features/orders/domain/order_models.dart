@@ -140,6 +140,7 @@ class SellerOrderModel {
   final double netPayout;
   final OrderStatus status;
   final String? escrowStatus;
+  final bool hasActiveDispute;
   final DateTime? sellerConfirmedAt;
   final DateTime? sellerReadyAt;
   final DateTime? confirmationDeadline;
@@ -167,6 +168,7 @@ class SellerOrderModel {
     required this.netPayout,
     required this.status,
     this.escrowStatus,
+    this.hasActiveDispute = false,
     this.sellerConfirmedAt,
     this.sellerReadyAt,
     this.confirmationDeadline,
@@ -253,6 +255,7 @@ class SellerOrderModel {
       netPayout: netPayout,
       status: OrderStatus.fromString(json['status']?.toString()),
       escrowStatus: json['escrowStatus']?.toString(),
+      hasActiveDispute: json['hasActiveDispute'] == true,
       sellerConfirmedAt: DateTime.tryParse(
         json['sellerConfirmedAt']?.toString() ?? '',
       ),
@@ -290,6 +293,7 @@ class SellerOrderModel {
       orderJson['sellerCommissionPreview'] =
           feedItem['sellerCommissionPreview'];
     }
+    orderJson['hasActiveDispute'] = feedItem['hasActiveDispute'] ?? orderJson['hasActiveDispute'];
     if (feedItem['orderReturn'] != null) {
       orderJson['orderReturn'] = feedItem['orderReturn'];
     }
@@ -690,14 +694,22 @@ class SellerInspectionOrderModel {
       sellerFeeShare > 0 &&
       sellerPaidAt == null &&
       !isPaymentDeadlineExpired;
+  bool get homeCheckInExpired {
+    final appointment = appointmentScheduledAt;
+    return isAtHome &&
+        homeCheckedInAt == null &&
+        appointment != null &&
+        DateTime.now().isAfter(appointment.add(const Duration(minutes: 30)));
+  }
+
   bool get canRequestHomeCheckInCode =>
       isAtHome &&
-      const [
-        'CONFIRMED_PENDING_DISPATCH',
-        'DISPATCHED',
-        'SCHEDULED',
-        'INSPECTING',
-      ].contains(status);
+      homeCheckedInAt == null &&
+      appointmentStatus?.toUpperCase() == 'CONFIRMED' &&
+      appointmentScheduledAt != null &&
+      inspectorId?.isNotEmpty == true &&
+      !homeCheckInExpired &&
+      const {'DISPATCHED', 'SCHEDULED'}.contains(status);
   bool get canSellerAppeal =>
       status == 'FAILED' &&
       (appealStatus == null || appealStatus == 'NONE') &&

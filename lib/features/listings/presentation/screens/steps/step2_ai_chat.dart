@@ -857,7 +857,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                     children: [
                       Expanded(
                         child: SlButton(
-                          text: '✨ Hoàn Tất & Sinh Mô Tả AI (-1 Credit)',
+                          text: 'Hoàn Tất & Sinh Mô Tả AI (-1 Credit)',
                           isLoading: state.isLoading,
                           onPressed: () => _handleFinalize(),
                         ),

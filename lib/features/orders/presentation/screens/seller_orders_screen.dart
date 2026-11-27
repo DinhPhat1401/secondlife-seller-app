@@ -556,6 +556,12 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   }
 
   void _showHomeCheckInCodeSheet(SellerInspectionOrderModel order) async {
+    if (order.homeCheckInExpired) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đã quá 30 phút sau giờ hẹn. Vui lòng liên hệ trung tâm để hẹn lại.')),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -1069,7 +1075,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   fontSize: 13,
                 ),
               ),
-              _buildStatusBadge(order.status),
+              if (order.hasActiveDispute)
+                const Flexible(child: Text('Đang khiếu nại', textAlign: TextAlign.end))
+              else
+                _buildStatusBadge(order.status),
             ],
           ),
           const Divider(height: 20),
@@ -2345,6 +2354,8 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   onPressed: () => _showScheduleAppointmentDialog(order),
                 ),
               ],
+              if (order.homeCheckInExpired)
+                const Text('Đã quá giờ check-in. Trung tâm cần hẹn lại.'),
               if (order.canRequestHomeCheckInCode) ...[
                 OutlinedButton.icon(
                   icon: const Icon(Icons.qr_code, size: 16),
