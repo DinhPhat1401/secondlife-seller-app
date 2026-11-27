@@ -10,20 +10,17 @@ final catalogRepositoryProvider = Provider<CatalogRepository>((ref) {
 
 final categoriesProvider = FutureProvider<List<CategoryModel>>((ref) async {
   final repo = ref.watch(catalogRepositoryProvider);
-  try {
-    return await repo.getCategories();
-  } catch (_) {
-    return [];
-  }
+  return repo.getCategories();
+});
+
+final allItemsProvider = FutureProvider<List<ItemModel>>((ref) async {
+  final repo = ref.watch(catalogRepositoryProvider);
+  return repo.getAllItems();
 });
 
 final itemsByCategoryProvider =
     FutureProvider.family<List<ItemModel>, String>((ref, categoryId) async {
   if (categoryId.isEmpty) return [];
   final repo = ref.watch(catalogRepositoryProvider);
-  try {
-    return await repo.getItemsByCategory(categoryId);
-  } catch (_) {
-    return [];
-  }
+  return repo.getItemsByCategory(categoryId);
 });

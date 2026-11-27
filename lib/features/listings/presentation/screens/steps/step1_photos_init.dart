@@ -171,15 +171,22 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
 
   Future<void> _choosePurchaseDate() async {
     final now = DateTime.now();
+    final yesterday = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: 1));
     final initial =
-        DateTime.tryParse(_purchaseTimeNoteController.text) ??
-        DateTime(ref.read(createListingNotifierProvider).purchaseYear, 1, 1);
+        DateTime.tryParse(_purchaseTimeNoteController.text) ?? yesterday;
+    final clampedInitial = initial.isAfter(yesterday)
+        ? yesterday
+        : (initial.isBefore(DateTime(1990)) ? DateTime(1990) : initial);
     final selected = await showDatePicker(
       context: context,
-      initialDate: initial.isAfter(now) ? now : initial,
+      initialDate: clampedInitial,
       firstDate: DateTime(1990),
-      lastDate: now,
-      helpText: 'Chọn ngày mua sản phẩm',
+      lastDate: yesterday,
+      helpText: 'Chọn ngày mua sản phẩm (trước hôm nay)',
       cancelText: 'Hủy',
       confirmText: 'Chọn ngày',
     );
@@ -195,8 +202,9 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
 
   void _setPurchaseDate(DateTime date) {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final dateOnly = DateTime(date.year, date.month, date.day);
-    if (dateOnly.isAfter(DateTime(now.year, now.month, now.day))) return;
+    if (!dateOnly.isBefore(today)) return;
     _purchaseTimeNoteController.text = dateOnly.toIso8601String().substring(
       0,
       10,
@@ -204,6 +212,118 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
     final notifier = ref.read(createListingNotifierProvider.notifier);
     notifier.setPurchaseYear(dateOnly.year);
     notifier.setPurchaseTimeNote(_purchaseTimeNoteController.text);
+  }
+
+  bool _validateStep1BeforeInit({required bool isExistingDraft}) {
+    _syncInputs();
+    final state = ref.read(createListingNotifierProvider);
+    if (state.categoryId == null || state.categoryId!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vui lòng chọn Danh Mục Thiết Bị trước khi tiếp tục.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    final itemsForCategory =
+        ref.read(itemsByCategoryProvider(state.categoryId!)).asData?.value ??
+        const <ItemModel>[];
+    if (itemsForCategory.isNotEmpty &&
+        (state.itemId == null || state.itemId!.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vui lòng chọn Loại Thiết Bị cụ thể trong danh mục.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    if (!isExistingDraft && _brandController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Vui lòng nhập Thương hiệu thiết bị hoặc chọn gợi ý có sẵn.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    if (!isExistingDraft) {
+      final parsedDate = DateTime.tryParse(_purchaseTimeNoteController.text.trim());
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      if (parsedDate == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Vui lòng chọn Thời điểm mua sản phẩm.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return false;
+      }
+      final day = DateTime(parsedDate.year, parsedDate.month, parsedDate.day);
+      if (!day.isBefore(today)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Ngày mua sản phẩm phải là ngày trong quá khứ (trước hôm nay).',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return false;
+      }
+      if (day.year < 1990) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Thời gian mua không hợp lý (tối thiểu từ năm 1990).'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return false;
+      }
+    }
+    final price = _parseVnd(_purchasePriceController.text).toDouble();
+    if (isExistingDraft && price <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vui lòng nhập giá bán sản phẩm.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    if (price > 0 &&
+        (price < CreateListingState.minSellingPriceVnd ||
+            price > CreateListingState.maxSellingPriceVnd)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Giá sản phẩm phải nằm trong khoảng 1.000đ đến 1.000.000.000đ.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _startManualInit() async {
+    final isExistingDraft =
+        ref.read(createListingNotifierProvider).postId != null;
+    if (!_validateStep1BeforeInit(isExistingDraft: isExistingDraft)) return;
+    final ok = await ref
+        .read(createListingNotifierProvider.notifier)
+        .initPost(mode: 'manual');
+    if (!ok && mounted) {
+      final err =
+          ref.read(createListingNotifierProvider).errorMessage ??
+          'Không thể khởi tạo tin đăng.';
+      _handleInitPostError(err);
+    }
   }
 
   void _syncInputs() {
@@ -624,12 +744,13 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             ),
             onPressed: () async {
               Navigator.pop(dialogCtx);
+              _brandController.text = detectedBrand;
               ref
                   .read(createListingNotifierProvider.notifier)
                   .updateBasicSpecs(brand: detectedBrand);
               final ok = await ref
                   .read(createListingNotifierProvider.notifier)
-                  .initPost();
+                  .initPost(mode: 'ai');
               if (!ok && mounted) {
                 final err =
                     ref.read(createListingNotifierProvider).errorMessage ?? '';
@@ -674,11 +795,11 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
           TextButton(
             onPressed: () {
               Navigator.pop(dialogCtx);
-              ref.read(createListingNotifierProvider.notifier).skipToSpecs();
+              _startManualInit();
             },
             child: const Text(
-              'Bỏ qua AI, tự nhập',
-              style: TextStyle(color: AppColors.textSecondary),
+              'Tự Đăng Bài (0 Credit)',
+              style: TextStyle(color: AppColors.primary),
             ),
           ),
           ElevatedButton(
@@ -1221,6 +1342,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                 const SizedBox(height: 10),
                 categoriesAsync.when(
                   data: (categories) => DropdownButtonFormField<String>(
+                    key: ValueKey('cat-${state.categoryId ?? ''}'),
                     isExpanded: true,
                     decoration: InputDecoration(
                       contentPadding: const EdgeInsets.symmetric(
@@ -1276,80 +1398,124 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                     padding: EdgeInsets.symmetric(vertical: 8.0),
                     child: LinearProgressIndicator(),
                   ),
-                  error: (err, stack) => const Text(
-                    'Không thể tải danh mục. Vui lòng kiểm tra kết nối.',
-                    style: TextStyle(color: AppColors.error, fontSize: 12),
+                  error: (err, stack) => Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Không thể tải danh mục. Vui lòng kiểm tra kết nối.',
+                          style: TextStyle(color: AppColors.error, fontSize: 12),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => ref.invalidate(categoriesProvider),
+                        child: const Text('Thử lại'),
+                      ),
+                    ],
                   ),
                 ),
 
                 if (selectedCategoryId.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text(
-                    'Loại Thiết Bị Cụ Thể (Tùy chọn)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
                   itemsAsync.when(
-                    data: (items) => DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: AppColors.primary,
-                            width: 1.5,
+                    data: (items) {
+                      if (items.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Loại Thiết Bị Cụ Thể *',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        filled: true,
-                        fillColor: Colors.grey.shade50,
-                        hintText: 'Chọn loại thiết bị (Nồi cơm, Lò vi sóng...)',
-                        hintStyle: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      initialValue: items.any((i) => i.id == state.itemId)
-                          ? state.itemId
-                          : null,
-                      items: items.map((item) {
-                        return DropdownMenuItem<String>(
-                          value: item.id,
-                          child: Text(
-                            item.name,
-                            style: const TextStyle(fontSize: 13),
-                            overflow: TextOverflow.ellipsis,
+                          const SizedBox(height: 6),
+                          DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'item-$selectedCategoryId-${state.itemId ?? ''}',
+                            ),
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: AppColors.border,
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: AppColors.border,
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: AppColors.primary,
+                                  width: 1.5,
+                                ),
+                              ),
+                              filled: true,
+                              fillColor: Colors.grey.shade50,
+                              hintText:
+                                  'Chọn loại thiết bị (Nồi cơm, Lò vi sóng...)',
+                              hintStyle: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                            initialValue: items.any((i) => i.id == state.itemId)
+                                ? state.itemId
+                                : null,
+                            items: items.map((item) {
+                              return DropdownMenuItem<String>(
+                                value: item.id,
+                                child: Text(
+                                  item.name,
+                                  style: const TextStyle(fontSize: 13),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                ref
+                                    .read(createListingNotifierProvider.notifier)
+                                    .updateBasicSpecs(itemId: val);
+                              }
+                            },
                           ),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          ref
-                              .read(createListingNotifierProvider.notifier)
-                              .updateBasicSpecs(itemId: val);
-                        }
-                      },
-                    ),
+                        ],
+                      );
+                    },
                     loading: () => const Padding(
                       padding: EdgeInsets.symmetric(vertical: 8.0),
                       child: LinearProgressIndicator(),
                     ),
-                    error: (err, stack) => const SizedBox.shrink(),
+                    error: (err, stack) => Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Không thể tải danh sách loại thiết bị.',
+                            style: TextStyle(
+                              color: AppColors.error,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => ref.invalidate(
+                            itemsByCategoryProvider(selectedCategoryId),
+                          ),
+                          child: const Text('Thử lại'),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ],
@@ -1388,34 +1554,30 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                 ),
                 const SizedBox(height: 10),
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SizedBox(
-                            height: 38,
-                            child: Align(
-                              alignment: Alignment.bottomLeft,
-                              child: Text(
-                                'Thương hiệu *',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
+                          const Text(
+                            'Thương hiệu *',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 6),
                           TextField(
                             controller: _brandController,
+                            maxLength: 120,
                             onChanged: (value) => ref
                                 .read(createListingNotifierProvider.notifier)
                                 .updateBasicSpecs(brand: value),
                             decoration: const InputDecoration(
                               hintText: 'VD: Panasonic, Sunhouse',
+                              counterText: '',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -1427,25 +1589,16 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SizedBox(
-                            height: 38,
-                            child: Align(
-                              alignment: Alignment.bottomLeft,
-                              child: Text(
-                                ref
-                                            .read(createListingNotifierProvider)
-                                            .postId !=
-                                        null
-                                    ? 'Giá bán (VNĐ) *'
-                                    : 'Giá lúc mua (VNĐ)',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
+                          Text(
+                            state.postId != null
+                                ? 'Giá bán (VNĐ) *'
+                                : 'Giá lúc mua (VNĐ)',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -1608,7 +1761,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                     ),
                     SizedBox(width: 8),
                     Text(
-                      'Thời Điểm Mua Sản Phẩm',
+                      'Thời Điểm Mua Sản Phẩm *',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
@@ -1706,7 +1859,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
           ),
           const SizedBox(height: 8),
 
-          if (totalPhotoCount < 6)
+          if (!isExistingDraft && totalPhotoCount < 6)
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
@@ -1715,8 +1868,35 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                 label: Text('Chọn nhiều ảnh ($totalPhotoCount/6)'),
               ),
             ),
-          if (totalPhotoCount < 6) const SizedBox(height: 8),
+          if (!isExistingDraft && totalPhotoCount < 6) const SizedBox(height: 8),
 
+          if (isExistingDraft)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.infoLight,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.info.withValues(alpha: 0.35),
+                ),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.info_outline, size: 18, color: AppColors.info),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Bộ ảnh của bản nháp đã được lưu trên hệ thống khi khởi tạo và sẽ giữ nguyên khi bạn tiếp tục chỉnh sửa nội dung.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
           // Photo Grid (6 slots)
           ResponsiveGrid(
             shrinkWrap: true,
@@ -1767,6 +1947,30 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                                 Icons.add_a_photo_outlined,
                                 color: AppColors.textSecondary,
                                 size: 22,
+                              ),
+                            ),
+                          ),
+
+                        if (hasImage && index == 0)
+                          Positioned(
+                            left: 6,
+                            bottom: 6,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.9),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'Ảnh bìa',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ),
@@ -1846,8 +2050,8 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   Expanded(
                     child: Text(
                       isExistingDraft
-                          ? 'AI đang chuẩn bị câu hỏi cho bản nháp...'
-                          : 'Đang gửi ảnh và trợ lý AI đang phân tích chi tiết sản phẩm... Quá trình có thể mất 15-30 giây.',
+                          ? 'Đang mở lại bản nháp sản phẩm...'
+                          : 'Đang tải ảnh và khởi tạo bản nháp sản phẩm... Quá trình có thể mất 15-30 giây.',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.primaryHover,
@@ -1861,7 +2065,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             const SizedBox(height: 16),
           ],
 
-          // Submit Step 1 Button
+          // Submit Step 1 Buttons (Web FE parity: AI mode vs Manual 0-credit mode)
           SlButton(
             text: isExistingDraft
                 ? 'Tiếp Tục: Hoàn Thiện Bản Nháp Với AI'
@@ -1870,37 +2074,40 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             isLoading: state.isLoading,
             onPressed: canContinue
                 ? () {
-                    _syncInputs();
-                    if (state.categoryId == null || state.categoryId!.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Vui lòng chọn Danh Mục Thiết Bị trước khi phân tích AI',
-                          ),
-                          backgroundColor: AppColors.error,
-                        ),
-                      );
-                      return;
-                    }
-                    if (!isExistingDraft &&
-                        _brandController.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Vui lòng nhập Thương hiệu thiết bị hoặc chọn gợi ý có sẵn',
-                          ),
-                          backgroundColor: AppColors.error,
-                        ),
-                      );
+                    if (!_validateStep1BeforeInit(
+                      isExistingDraft: isExistingDraft,
+                    )) {
                       return;
                     }
                     final creditState = ref.read(creditNotifierProvider);
-                    if (creditState.balance.chatCredits < 1) {
+                    if (!isExistingDraft &&
+                        creditState.balance.chatCredits < 1) {
                       _showNoCreditsDialog();
                       return;
                     }
                     _showAiScanConfirmModal();
                   }
+                : null,
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.textPrimary,
+              side: const BorderSide(color: AppColors.border),
+              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.edit_note_rounded, size: 20),
+            label: Text(
+              isExistingDraft
+                  ? 'Tiếp Tục Tự Chỉnh Sửa Bản Nháp (0 Credit)'
+                  : 'Tự Đăng Bài Không Dùng AI (0 Credit)',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            ),
+            onPressed: (canContinue && !state.isLoading)
+                ? _startManualInit
                 : null,
           ),
         ],

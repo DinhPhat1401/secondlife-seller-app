@@ -184,6 +184,194 @@ class AiPriceEstimationModel {
   }
 }
 
+/// Web FE parity helpers for embedding/stripping optional original purchase
+/// price inside `description` (`<!--sl_orig_price:5000000-->`).
+final RegExp _origPriceTagRegex = RegExp(
+  r'\s*<!--\s*sl_orig_price:(\d+)\s*-->\s*',
+);
+
+String stripOriginalPriceTag(String description) {
+  return description.replaceAll(_origPriceTagRegex, '').trim();
+}
+
+double extractOriginalPriceFromDescription(String description) {
+  final match = _origPriceTagRegex.firstMatch(description);
+  if (match == null) return 0.0;
+  return double.tryParse(match.group(1) ?? '') ?? 0.0;
+}
+
+String attachOriginalPriceTag(String description, double originalPriceVnd) {
+  final cleaned = stripOriginalPriceTag(description);
+  if (originalPriceVnd >= 1000 && originalPriceVnd <= 1000000000) {
+    final rounded = originalPriceVnd.round();
+    return cleaned.isEmpty
+        ? '<!--sl_orig_price:$rounded-->'
+        : '$cleaned\n<!--sl_orig_price:$rounded-->';
+  }
+  return cleaned;
+}
+
+/// Web FE `shippingService.ts` parity: parses positive decimal string (`.` or `,`)
+/// into base integer (grams or cm) in `[1, 2147483647]`.
+int? parseParcelBaseInteger(String raw, int decimalPlaces) {
+  final normalized = raw.trim().replaceAll(',', '.');
+  if (!RegExp(r'^\d+(?:\.\d+)?$').hasMatch(normalized)) return null;
+  final parts = normalized.split('.');
+  final whole = parts[0];
+  final fraction = parts.length > 1 ? parts[1] : '';
+  if (fraction.length > decimalPlaces &&
+      RegExp(r'[1-9]').hasMatch(fraction.substring(decimalPlaces))) {
+    return null;
+  }
+  final digits = fraction
+      .substring(0, fraction.length < decimalPlaces ? fraction.length : decimalPlaces)
+      .padRight(decimalPlaces, '0');
+  final value = int.tryParse('$whole$digits');
+  if (value == null || value < 1 || value > 2147483647) return null;
+  return value;
+}
+
+String formatParcelFromBaseInteger(int value, int decimalPlaces) {
+  if (value <= 0) return '';
+  if (decimalPlaces <= 0) return value.toString();
+  int factor = 1;
+  for (var i = 0; i < decimalPlaces; i++) {
+    factor *= 10;
+  }
+  final whole = value ~/ factor;
+  final frac = (value % factor)
+      .toString()
+      .padLeft(decimalPlaces, '0')
+      .replaceFirst(RegExp(r'0+$'), '');
+  return frac.isEmpty ? '$whole' : '$whole.$frac';
+}
+
+class ShippingVehicleLimitModel {
+  final String serviceType;
+  final String description;
+  final int minWeightGram;
+  final int maxWeightGram;
+  final int maxLengthCm;
+  final int maxWidthCm;
+  final int maxHeightCm;
+
+  const ShippingVehicleLimitModel({
+    required this.serviceType,
+    this.description = '',
+    this.minWeightGram = 1,
+    required this.maxWeightGram,
+    required this.maxLengthCm,
+    required this.maxWidthCm,
+    required this.maxHeightCm,
+  });
+
+  factory ShippingVehicleLimitModel.fromJson(Map<String, dynamic> json) {
+    return ShippingVehicleLimitModel(
+      serviceType: json['serviceType']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      minWeightGram: (json['minWeightGram'] as num?)?.toInt() ?? 1,
+      maxWeightGram: (json['maxWeightGram'] as num?)?.toInt() ?? 0,
+      maxLengthCm: (json['maxLengthCm'] as num?)?.toInt() ?? 0,
+      maxWidthCm: (json['maxWidthCm'] as num?)?.toInt() ?? 0,
+      maxHeightCm: (json['maxHeightCm'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ShippingVehicleCatalogModel {
+  final String provider;
+  final int minDimensionCm;
+  final bool allowLengthWidthSwap;
+  final bool keepUpright;
+  final String? cityName;
+  final List<ShippingVehicleLimitModel> vehicles;
+
+  const ShippingVehicleCatalogModel({
+    this.provider = 'LALAMOVE',
+    this.minDimensionCm = 1,
+    this.allowLengthWidthSwap = true,
+    this.keepUpright = true,
+    this.cityName,
+    this.vehicles = const [],
+  });
+
+  factory ShippingVehicleCatalogModel.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map<String, dynamic>
+        ? json['data'] as Map<String, dynamic>
+        : json;
+    final rawCities = data['cities'];
+    String? firstCityName;
+    final parsedVehicles = <ShippingVehicleLimitModel>[];
+    if (rawCities is List && rawCities.isNotEmpty) {
+      final firstCity = rawCities.first;
+      if (firstCity is Map<String, dynamic>) {
+        firstCityName = firstCity['name']?.toString();
+        final rawVehicles = firstCity['vehicles'];
+        if (rawVehicles is List) {
+          parsedVehicles.addAll(
+            rawVehicles
+                .whereType<Map<String, dynamic>>()
+                .map(ShippingVehicleLimitModel.fromJson),
+          );
+        }
+      }
+    }
+    return ShippingVehicleCatalogModel(
+      provider: data['provider']?.toString() ?? 'LALAMOVE',
+      minDimensionCm: (data['minDimensionCm'] as num?)?.toInt() ?? 1,
+      allowLengthWidthSwap: data['allowLengthWidthSwap'] != false,
+      keepUpright: data['keepUpright'] != false,
+      cityName: firstCityName,
+      vehicles: parsedVehicles,
+    );
+  }
+
+  bool isValidParcel(ShippingPackageModel parcel) {
+    return parcel.weightGrams >= 1 &&
+        parcel.weightGrams <= 2147483647 &&
+        parcel.lengthCm >= minDimensionCm &&
+        parcel.widthCm >= minDimensionCm &&
+        parcel.heightCm >= minDimensionCm &&
+        parcel.lengthCm <= 2147483647 &&
+        parcel.widthCm <= 2147483647 &&
+        parcel.heightCm <= 2147483647 &&
+        parcel.lengthCm >= parcel.widthCm;
+  }
+
+  bool fitsVehicle(
+    ShippingPackageModel parcel,
+    ShippingVehicleLimitModel vehicle,
+  ) {
+    if (!isValidParcel(parcel)) return false;
+    if (parcel.weightGrams < vehicle.minWeightGram ||
+        parcel.weightGrams > vehicle.maxWeightGram ||
+        parcel.heightCm > vehicle.maxHeightCm) {
+      return false;
+    }
+    final normal =
+        parcel.lengthCm <= vehicle.maxLengthCm &&
+        parcel.widthCm <= vehicle.maxWidthCm;
+    final swapped =
+        allowLengthWidthSwap &&
+        parcel.lengthCm <= vehicle.maxWidthCm &&
+        parcel.widthCm <= vehicle.maxLengthCm;
+    return normal || swapped;
+  }
+
+  List<ShippingVehicleLimitModel> fittingVehicles(ShippingPackageModel parcel) {
+    return vehicles.where((v) => fitsVehicle(parcel, v)).toList();
+  }
+
+  ShippingVehicleLimitModel? suggestVehicle(ShippingPackageModel parcel) {
+    final fitting = fittingVehicles(parcel);
+    if (fitting.isEmpty) return null;
+    return fitting.reduce(
+      (best, next) =>
+          next.maxWeightGram < best.maxWeightGram ? next : best,
+    );
+  }
+}
+
 class ShippingPackageModel {
   final int weightGrams;
   final int lengthCm;
@@ -199,18 +387,28 @@ class ShippingPackageModel {
 
   factory ShippingPackageModel.fromJson(Map<String, dynamic> json) {
     return ShippingPackageModel(
-      weightGrams: (json['weightGrams'] as num?)?.toInt() ?? 1000,
-      lengthCm: (json['lengthCm'] as num?)?.toInt() ?? 20,
-      widthCm: (json['widthCm'] as num?)?.toInt() ?? 20,
-      heightCm: (json['heightCm'] as num?)?.toInt() ?? 20,
+      weightGrams:
+          (json['weightGrams'] ?? json['weight'] as num?)?.toInt() ?? 1000,
+      lengthCm: (json['lengthCm'] ?? json['length'] as num?)?.toInt() ?? 20,
+      widthCm: (json['widthCm'] ?? json['width'] as num?)?.toInt() ?? 20,
+      heightCm: (json['heightCm'] ?? json['height'] as num?)?.toInt() ?? 20,
     );
   }
 
+  /// Legacy JSON keys kept for backward compatibility with existing tests.
   Map<String, dynamic> toJson() => {
     'packageWeightGrams': weightGrams,
     'packageLengthCm': lengthCm,
     'packageWidthCm': widthCm,
     'packageHeightCm': heightCm,
+  };
+
+  /// Exact Backend `ShippingParcel` DTO keys for `PUT /api/v1/posts/{id}/shipping-package`.
+  Map<String, dynamic> toShippingParcelJson() => {
+    'weight': weightGrams,
+    'length': lengthCm,
+    'width': widthCm,
+    'height': heightCm,
   };
 }
 
@@ -267,6 +465,9 @@ class PreListingQuoteModel {
     this.returnShippingReserveFee = 0.0,
     this.totalFee = 0.0,
   });
+
+  bool get isExpired =>
+      expiresAt != null && expiresAt!.isBefore(DateTime.now());
 
   factory PreListingQuoteModel.fromJson(Map<String, dynamic> json) {
     final data = json['data'] is Map<String, dynamic>
@@ -330,7 +531,10 @@ class PostSubmitResponseModel {
   final bool inspectionRequired;
   final double? inspectionFee;
   final double? shippingFee;
+  final double? creditShortfall;
   final String? message;
+  final String? reviewReason;
+  final List<String> duplicateMatches;
   final String? inspectionOrderId;
   final double? inspectionThreshold;
   final int? inspectionPolicyVersion;
@@ -342,7 +546,10 @@ class PostSubmitResponseModel {
     this.inspectionRequired = false,
     this.inspectionFee,
     this.shippingFee,
+    this.creditShortfall,
     this.message,
+    this.reviewReason,
+    this.duplicateMatches = const [],
     this.inspectionOrderId,
     this.inspectionThreshold,
     this.inspectionPolicyVersion,
@@ -350,16 +557,37 @@ class PostSubmitResponseModel {
   });
 
   bool get needsPreListingInspection =>
-      inspectionRequired || status.toUpperCase() == 'PENDING_INSPECTION';
+      inspectionRequired ||
+      status.toUpperCase() == 'PENDING_INSPECTION' ||
+      status.toUpperCase() == 'READY_TO_PUBLISH' ||
+      const {
+        'SELECT_INSPECTION_METHOD',
+        'PAY_INSPECTION_FEE',
+        'TRACK_INSPECTION',
+        'TRACK_INSPECTION_RETURN',
+      }.contains(nextAction?.toUpperCase());
+
+  bool get isRejected => status.toUpperCase() == 'REJECTED';
+  bool get isInsufficientCredit =>
+      status.toUpperCase() == 'INSUFFICIENT_CREDIT';
+  bool get isPendingReview => status.toUpperCase() == 'PENDING';
 
   factory PostSubmitResponseModel.fromJson(Map<String, dynamic> json) {
+    final rawDuplicates = json['duplicateMatches'];
+    final duplicates = rawDuplicates is List
+        ? rawDuplicates.map((e) => e.toString()).toList()
+        : const <String>[];
     return PostSubmitResponseModel(
       id: json['id']?.toString() ?? '',
       status: json['status']?.toString() ?? 'ACTIVE',
       inspectionRequired: json['inspectionRequired'] == true,
       inspectionFee: (json['inspectionFee'] as num?)?.toDouble(),
       shippingFee: (json['shippingFee'] as num?)?.toDouble(),
+      creditShortfall: (json['creditShortfall'] as num?)?.toDouble(),
       message: json['message']?.toString(),
+      reviewReason:
+          (json['reviewReason'] ?? json['rejectionReason'])?.toString(),
+      duplicateMatches: duplicates,
       inspectionOrderId: json['inspectionOrderId']?.toString(),
       inspectionThreshold: (json['inspectionThreshold'] as num?)?.toDouble(),
       inspectionPolicyVersion: (json['inspectionPolicyVersion'] as num?)
@@ -418,6 +646,9 @@ enum ListingStatus {
 
 class SellerListingItemModel {
   final String id;
+  final String? categoryId;
+  final String? itemId;
+  final String? brand;
   final String title;
   final String description;
   final double price;
@@ -437,6 +668,9 @@ class SellerListingItemModel {
 
   const SellerListingItemModel({
     required this.id,
+    this.categoryId,
+    this.itemId,
+    this.brand,
     required this.title,
     this.description = '',
     required this.price,
@@ -455,6 +689,22 @@ class SellerListingItemModel {
     this.updatedAt,
   });
 
+  PostSellerActionsModel get effectiveSellerActions =>
+      sellerActions ??
+      PostSellerActionsModel(
+        editContent:
+            !listingCreditCharged &&
+            (status == ListingStatus.draft || status == ListingStatus.rejected),
+        updateShippingPackage:
+            status == ListingStatus.active ||
+            status == ListingStatus.draft ||
+            status == ListingStatus.rejected ||
+            status == ListingStatus.pendingInspection,
+        reclassifyItem: false,
+      );
+
+  String get cleanDescription => stripOriginalPriceTag(description);
+
   String get primaryImageUrl {
     if (imageUrls.isNotEmpty && imageUrls.first.isNotEmpty) {
       return imageUrls.first;
@@ -472,6 +722,9 @@ class SellerListingItemModel {
 
     return SellerListingItemModel(
       id: json['id']?.toString() ?? '',
+      categoryId: json['categoryId']?.toString(),
+      itemId: json['itemId']?.toString(),
+      brand: json['brand']?.toString(),
       title: json['title']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
       price: (json['price'] as num?)?.toDouble() ?? 0.0,
@@ -503,6 +756,9 @@ class SellerListingItemModel {
 
   SellerListingItemModel copyWith({
     String? id,
+    String? categoryId,
+    String? itemId,
+    String? brand,
     String? title,
     String? description,
     double? price,
@@ -522,6 +778,9 @@ class SellerListingItemModel {
   }) {
     return SellerListingItemModel(
       id: id ?? this.id,
+      categoryId: categoryId ?? this.categoryId,
+      itemId: itemId ?? this.itemId,
+      brand: brand ?? this.brand,
       title: title ?? this.title,
       description: description ?? this.description,
       price: price ?? this.price,

@@ -19,12 +19,13 @@ class Step5ReviewSubmit extends ConsumerWidget {
     final creditState = ref.watch(creditNotifierProvider);
     final currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
     final hasListingCredits = creditState.balance.postCredits > 0;
-    final needsPreListing =
-        state.submitResponse?.needsPreListingInspection == true;
+    final submitRes = state.submitResponse;
+    final needsPreListing = submitRes?.needsPreListingInspection == true;
+    final isPendingReview = submitRes?.isPendingReview == true;
 
     if (state.isSubmitted) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -34,16 +35,22 @@ class Step5ReviewSubmit extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: needsPreListing
                       ? Colors.cyan.shade50
-                      : AppColors.successLight,
+                      : (isPendingReview
+                            ? Colors.amber.shade50
+                            : AppColors.successLight),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   needsPreListing
                       ? Icons.verified_user_outlined
-                      : Icons.check_circle_rounded,
+                      : (isPendingReview
+                            ? Icons.hourglass_top_rounded
+                            : Icons.check_circle_rounded),
                   color: needsPreListing
                       ? Colors.cyan.shade700
-                      : AppColors.success,
+                      : (isPendingReview
+                            ? Colors.amber.shade800
+                            : AppColors.success),
                   size: 64,
                 ),
               ),
@@ -51,7 +58,9 @@ class Step5ReviewSubmit extends ConsumerWidget {
               Text(
                 needsPreListing
                     ? 'Chờ Kiểm Định Hàng Giá Trị Cao'
-                    : 'Đăng Bán Thành Công!',
+                    : (isPendingReview
+                          ? 'Tin Đăng Đang Chờ Duyệt'
+                          : 'Đăng Bán Thành Công!'),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -61,9 +70,12 @@ class Step5ReviewSubmit extends ConsumerWidget {
               const SizedBox(height: 8),
               Text(
                 needsPreListing
-                    ? (state.submitResponse?.message ??
-                          'Sản phẩm "${state.title}" có giá trị lớn hơn ${currencyFormat.format(state.submitResponse?.inspectionThreshold ?? state.highValueThreshold)} nên cần kiểm định trước khi hiển thị công khai. Credit đăng tin chỉ bị trừ sau khi kiểm định ĐẠT.')
-                    : 'Bài đăng "${state.title}" đã được nộp duyệt tự động và sẵn sàng đón nhận người mua.',
+                    ? (submitRes?.message ??
+                          'Sản phẩm "${state.title}" có giá trị lớn hơn ${currencyFormat.format(submitRes?.inspectionThreshold ?? state.highValueThreshold)} nên cần kiểm định trước khi hiển thị công khai. Credit đăng tin chỉ bị trừ sau khi kiểm định ĐẠT.')
+                    : (isPendingReview
+                          ? (submitRes?.message ??
+                                'Bài đăng "${state.title}" đang được kiểm duyệt viên xem xét (chưa trừ lượt đăng tin).')
+                          : 'Bài đăng "${state.title}" đã được duyệt và hiển thị công khai trên sàn đồ cũ SecondLife.'),
                 style: const TextStyle(
                   fontSize: 13,
                   color: AppColors.textSecondary,
@@ -295,7 +307,10 @@ class Step5ReviewSubmit extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Khối lượng: ${(state.shippingPackage.weightGrams / 1000).toStringAsFixed(2)} kg (${state.shippingPackage.weightGrams}g)\nKích thước (D x R x C): ${state.shippingPackage.lengthCm} x ${state.shippingPackage.widthCm} x ${state.shippingPackage.heightCm} cm',
+                  'Khối lượng: ${(state.shippingPackage.weightGrams / 1000).toStringAsFixed(2)} kg (${state.shippingPackage.weightGrams}g)\n'
+                  'Kích thước (D x R x C): ${state.shippingPackage.lengthCm} x ${state.shippingPackage.widthCm} x ${state.shippingPackage.heightCm} cm\n'
+                  'Tháo rời khi vận chuyển: ${state.canDisassemble ? "Có (Tháo rời được)" : "Không (Nguyên khối)"}'
+                  '${state.suggestedVehicle != null ? "\nPhương tiện Lalamove phù hợp: ${state.suggestedVehicle!.serviceType}" : ""}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
@@ -306,6 +321,80 @@ class Step5ReviewSubmit extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
+
+          // Rejected submission feedback banner (Web FE parity)
+          if (submitRes != null && submitRes.isRejected) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.errorLight,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.cancel_outlined,
+                        color: AppColors.error,
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Bài đăng chưa đạt duyệt tự động (REJECTED)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    submitRes.reviewReason ??
+                        submitRes.message ??
+                        'Vui lòng kiểm tra lại tiêu đề, mô tả hoặc giá bán rồi gửi duyệt lại.',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textPrimary,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final reasonLower =
+                              (submitRes.reviewReason ?? submitRes.message ?? '')
+                                  .toLowerCase();
+                          final targetStep = reasonLower.contains('giá') ||
+                                  reasonLower.contains('price')
+                              ? 3
+                              : 1;
+                          ref
+                              .read(createListingNotifierProvider.notifier)
+                              .clearSubmitResultForEdit(targetStep: targetStep);
+                        },
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text('Sửa lại thông tin'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // Listing Credit Warning / Status
           Container(
@@ -448,13 +537,15 @@ class Step5ReviewSubmit extends ConsumerWidget {
           // Final Submit Button
           SlButton(
             text: !state.highValuePolicyLoaded
-                ? 'Cần tải chính sách kiểm định trước khi gửi'
+                ? 'Tải Lại Chính Sách Kiểm Định Trước Khi Gửi'
+                : (!hasListingCredits && !state.isHighValueListing)
+                ? 'Hết Lượt Đăng (Bấm Nạp Thêm)'
                 : state.isHighValueListing
                 ? 'Gửi & Chuyển Sang Kiểm Định Trước Khi Đăng'
                 : 'Xác Nhận Đăng Bán Ngay (-1 Credit)',
             icon: Icon(
               !state.highValuePolicyLoaded
-                  ? Icons.hourglass_empty
+                  ? Icons.refresh_rounded
                   : state.isHighValueListing
                   ? Icons.verified_user_outlined
                   : Icons.rocket_launch_rounded,
@@ -462,21 +553,31 @@ class Step5ReviewSubmit extends ConsumerWidget {
               size: 20,
             ),
             isLoading: state.isLoading,
-            onPressed:
-                state.highValuePolicyLoaded &&
-                    (hasListingCredits || state.isHighValueListing)
+            onPressed: !state.highValuePolicyLoaded
+                ? () {
+                    ref
+                        .read(createListingNotifierProvider.notifier)
+                        .loadHighValuePolicy();
+                  }
+                : (hasListingCredits || state.isHighValueListing)
                 ? () async {
                     final success = await ref
                         .read(createListingNotifierProvider.notifier)
                         .submitPost();
                     if (!success && context.mounted) {
+                      final latestState = ref.read(
+                        createListingNotifierProvider,
+                      );
+                      // If REJECTED response returned cleanly, the inline banner shows full details.
+                      if (latestState.submitResponse?.isRejected == true) {
+                        return;
+                      }
                       final err =
-                          ref
-                              .read(createListingNotifierProvider)
-                              .errorMessage ??
-                          'Lỗi khi đăng bài';
+                          latestState.errorMessage ?? 'Lỗi khi đăng bài';
                       final lower = err.toLowerCase();
-                      if (lower.contains('insufficient_credit') ||
+                      if (latestState.submitResponse?.isInsufficientCredit ==
+                              true ||
+                          lower.contains('insufficient_credit') ||
                           lower.contains('không đủ lượt') ||
                           lower.contains('hết lượt')) {
                         showDialog(

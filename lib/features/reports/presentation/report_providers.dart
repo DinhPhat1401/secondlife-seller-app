@@ -13,6 +13,8 @@ final sellerUserReportRepositoryProvider = Provider<SellerUserReportRepository>(
 final sellerUserReportsProvider = FutureProvider<List<SellerUserReportModel>>((
   ref,
 ) async {
+  final userId = ref.watch(authNotifierProvider.select((s) => s.user?.id));
+  if (userId == null || userId.isEmpty) return const [];
   return ref.watch(sellerUserReportRepositoryProvider).getSellerDisputes();
 });
 

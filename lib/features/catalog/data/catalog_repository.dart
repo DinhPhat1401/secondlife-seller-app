@@ -22,6 +22,25 @@ class CatalogRepository {
     return list.map((c) => CategoryModel.fromJson(c as Map<String, dynamic>)).toList();
   }
 
+  Future<List<ItemModel>> getAllItems() async {
+    final response = await client.get<dynamic>(ApiEndpoints.items);
+    final data = response.data;
+    List<dynamic> list = [];
+    if (data is List) {
+      list = data;
+    } else if (data is Map && data['items'] is List) {
+      list = data['items'] as List;
+    } else if (data is Map && data['data'] is List) {
+      list = data['data'] as List;
+    }
+
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ItemModel.fromJson)
+        .where((item) => item.selectable)
+        .toList();
+  }
+
   Future<List<ItemModel>> getItemsByCategory(String categoryId) async {
     final response = await client.get<dynamic>(ApiEndpoints.itemsByCategory(categoryId));
     final data = response.data;
@@ -34,6 +53,10 @@ class CatalogRepository {
       list = data['data'] as List;
     }
 
-    return list.map((i) => ItemModel.fromJson(i as Map<String, dynamic>)).toList();
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ItemModel.fromJson)
+        .where((item) => item.selectable)
+        .toList();
   }
 }

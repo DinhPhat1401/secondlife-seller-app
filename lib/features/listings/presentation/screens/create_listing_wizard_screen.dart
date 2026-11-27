@@ -13,21 +13,112 @@ import 'steps/step5_review_submit.dart';
 class CreateListingWizardScreen extends ConsumerWidget {
   const CreateListingWizardScreen({super.key});
 
+  Future<void> _confirmAndExit(
+    BuildContext context,
+    WidgetRef ref,
+    CreateListingState state,
+  ) async {
+    if (state.isLoading) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đang xử lý yêu cầu, vui lòng đợi hoàn tất...'),
+        ),
+      );
+      return;
+    }
+
+    if (!state.hasUnsavedProgress) {
+      ref.read(createListingNotifierProvider.notifier).reset();
+      if (context.mounted) context.go('/dashboard?tab=1');
+      return;
+    }
+
+    final isNewPostWithDraft = !state.isInitialDraft && state.postId != null;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Rời khỏi trình đăng bán?',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          isNewPostWithDraft
+              ? 'Bạn có muốn lưu bản nháp để tiếp tục sau, hay hủy bỏ và xóa bản nháp mới tạo?'
+              : (state.postId != null
+                    ? 'Các thay đổi chưa lưu sẽ được lưu vào bản nháp trước khi thoát.'
+                    : 'Thông tin bạn vừa nhập ở Bước 1 sẽ không được lưu nếu rời khỏi lúc này.'),
+          style: const TextStyle(fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, 'stay'),
+            child: const Text('Ở lại tiếp tục'),
+          ),
+          if (state.postId != null)
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialogCtx, 'save_exit'),
+              child: const Text('Lưu nháp & Thoát'),
+            ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(
+              dialogCtx,
+              isNewPostWithDraft ? 'delete_exit' : 'discard_exit',
+            ),
+            child: Text(isNewPostWithDraft ? 'Xóa nháp & Thoát' : 'Thoát'),
+          ),
+        ],
+      ),
+    );
+
+    if (choice == null || choice == 'stay') return;
+    final notifier = ref.read(createListingNotifierProvider.notifier);
+    if (choice == 'save_exit') {
+      await notifier.saveDraft();
+      notifier.reset();
+    } else if (choice == 'delete_exit') {
+      await notifier.abandonAndDeleteNewDraft();
+    } else {
+      notifier.reset();
+    }
+    if (context.mounted) {
+      context.go('/dashboard?tab=1');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(createListingNotifierProvider);
 
     return PopScope(
-      canPop: state.step == 0 || state.isSubmitted,
+      canPop: state.isSubmitted || (!state.hasUnsavedProgress && state.step == 0),
       onPopInvokedWithResult: (didPop, _) async {
-        if (!didPop && state.step > 0) {
-          ref
-              .read(createListingNotifierProvider.notifier)
-              .goToStep(state.step - 1);
-        } else if (didPop) {
-          final notifier = ref.read(createListingNotifierProvider.notifier);
-          if (!state.isSubmitted) await notifier.saveDraft();
-          notifier.reset();
+        if (didPop) {
+          ref.read(createListingNotifierProvider.notifier).reset();
+          return;
+        }
+        if (state.step > 0 && !state.isSubmitted) {
+          if (state.step == 1 && state.postId != null) {
+            await _confirmAndExit(context, ref, state);
+          } else {
+            ref
+                .read(createListingNotifierProvider.notifier)
+                .goToStep(state.step - 1);
+          }
+        } else if (!state.isSubmitted) {
+          await _confirmAndExit(context, ref, state);
         }
       },
       child: Scaffold(
@@ -41,18 +132,16 @@ class CreateListingWizardScreen extends ConsumerWidget {
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios_new_rounded),
             onPressed: () async {
-              if (state.step > 0 && !state.isSubmitted) {
+              if (state.step > 1 && !state.isSubmitted) {
                 ref
                     .read(createListingNotifierProvider.notifier)
                     .goToStep(state.step - 1);
-              } else {
-                final notifier = ref.read(
-                  createListingNotifierProvider.notifier,
-                );
-                if (!state.isSubmitted) await notifier.saveDraft();
-                notifier.reset();
+              } else if (state.isSubmitted) {
+                ref.read(createListingNotifierProvider.notifier).reset();
                 if (!context.mounted) return;
-                context.go('/dashboard');
+                context.go('/dashboard?tab=1');
+              } else {
+                await _confirmAndExit(context, ref, state);
               }
             },
           ),
@@ -64,6 +153,17 @@ class CreateListingWizardScreen extends ConsumerWidget {
                 onPressed: () {
                   ref.read(createListingNotifierProvider.notifier).reset();
                 },
+              ),
+            if (!state.isSubmitted && state.postId != null)
+              TextButton(
+                onPressed: () => _confirmAndExit(context, ref, state),
+                child: const Text(
+                  'Hủy bỏ',
+                  style: TextStyle(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
           ],
         ),

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../catalog/domain/catalog_models.dart';
+import '../../../catalog/presentation/catalog_providers.dart';
 import '../../domain/post_models.dart';
 import '../create_listing_providers.dart';
 import '../seller_listings_providers.dart';
@@ -268,7 +270,133 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
         content: Text(
           ok
               ? 'Đã cập nhật thông số kiện hàng thành công.'
-              : 'Không thể cập nhật thông số kiện hàng.',
+              : (ref.read(sellerListingsNotifierProvider).errorMessage ??
+                    'Không thể cập nhật thông số kiện hàng.'),
+        ),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+      ),
+    );
+  }
+
+  Future<void> _showReclassifyItemDialog(SellerListingItemModel item) async {
+    final categoryId = item.categoryId;
+    if (categoryId == null || categoryId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Không tìm thấy danh mục sản phẩm để phân loại lại.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    List<ItemModel> items;
+    try {
+      items = await ref.read(catalogRepositoryProvider).getItemsByCategory(
+            categoryId,
+          );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Không tải được danh sách loại thiết bị: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Danh mục này chưa có loại thiết bị khả dụng.'),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+
+    String? selectedItemId = items.any((i) => i.id == item.itemId)
+        ? item.itemId
+        : items.first.id;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            'Chọn Lại Loại Thiết Bị',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Chọn loại thiết bị chính xác cho bài đăng của bạn:',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: ValueKey('reclassify-$selectedItemId'),
+                initialValue: selectedItemId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Loại thiết bị mới *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: items
+                    .map(
+                      (it) => DropdownMenuItem<String>(
+                        value: it.id,
+                        child: Text(
+                          it.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (val) => setDialogState(() => selectedItemId = val),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: selectedItemId == null
+                  ? null
+                  : () => Navigator.pop(ctx, true),
+              child: const Text('Cập nhật'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || selectedItemId == null || !mounted) return;
+    final ok = await ref
+        .read(sellerListingsNotifierProvider.notifier)
+        .reclassifyItem(postId: item.id, itemId: selectedItemId!);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Đã cập nhật loại thiết bị thành công.'
+              : (ref.read(sellerListingsNotifierProvider).errorMessage ??
+                    'Không thể cập nhật loại thiết bị.'),
         ),
         backgroundColor: ok ? AppColors.success : AppColors.error,
       ),
@@ -432,18 +560,60 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
             ref.read(sellerListingsNotifierProvider.notifier).loadListings(),
         child: listingsState.isLoading
             ? const Center(child: CircularProgressIndicator())
+            : (listingsState.errorMessage != null &&
+                  listingsState.listings.isEmpty)
+            ? _buildErrorState(listingsState.errorMessage!)
             : filteredList.isEmpty
             ? _buildEmptyState()
             : ListView.separated(
                 padding: const EdgeInsets.all(16),
                 itemCount: filteredList.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
                   final item = filteredList[index];
                   return _buildListingCard(item, currencyFormatter);
                 },
               ),
       ),
+    );
+  }
+
+  Widget _buildErrorState(String message) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        const SizedBox(height: 80),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            children: [
+              const Icon(
+                Icons.cloud_off_outlined,
+                size: 52,
+                color: AppColors.error,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () => ref
+                    .read(sellerListingsNotifierProvider.notifier)
+                    .loadListings(),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Thử lại'),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -459,7 +629,7 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight.withOpacity(0.4),
+                  color: AppColors.primaryLight.withValues(alpha: 0.4),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -526,7 +696,7 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
         border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -829,66 +999,6 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                     ),
                     onPressed: () => context.push('/negotiations'),
                   ),
-                // If Active: Boost button
-                if (item.status == ListingStatus.active)
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primary,
-                      side: const BorderSide(color: AppColors.primary),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    icon: const Icon(Icons.rocket_launch_outlined, size: 15),
-                    label: const Text(
-                      'Đẩy Tin',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    onPressed: () async {
-                      final confirmed = await showDialog<bool>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('Đẩy Tin Đăng'),
-                          content: const Text(
-                            'Bạn có muốn dùng 1 Credit để đẩy tin này lên đầu danh sách tìm kiếm trong 24 giờ?',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('Hủy'),
-                            ),
-                            ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                              ),
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text(
-                                'Đồng ý (1 Credit)',
-                                style: TextStyle(color: Colors.white),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (confirmed == true) {
-                        final ok = await ref
-                            .read(sellerListingsNotifierProvider.notifier)
-                            .boostListing(item.id);
-                        if (mounted && ok) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Đã đẩy tin thành công lên đầu trang!',
-                              ),
-                              backgroundColor: AppColors.success,
-                            ),
-                          );
-                        }
-                      }
-                    },
-                  ),
                 const SizedBox(width: 8),
                 // Popup Menu
                 PopupMenuButton<String>(
@@ -901,19 +1011,13 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                     borderRadius: BorderRadius.circular(10),
                   ),
                   onSelected: (val) async {
-                    if (val == 'delete') {
+                    if (val == 'delete' && item.status == ListingStatus.draft) {
                       final confirmed = await showDialog<bool>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          title: Text(
-                            item.status == ListingStatus.draft
-                                ? 'Xóa bản nháp'
-                                : 'Xác nhận gỡ tin',
-                          ),
+                          title: const Text('Xóa bản nháp'),
                           content: Text(
-                            item.status == ListingStatus.draft
-                                ? 'Bạn có chắc chắn muốn xóa bản nháp "${item.title}" không? Thao tác này không thể hoàn tác.'
-                                : 'Bạn có chắc chắn muốn gỡ tin "${item.title}" không?',
+                            'Bạn có chắc chắn muốn xóa bản nháp "${item.title}" không? Thao tác này không thể hoàn tác.',
                           ),
                           actions: [
                             TextButton(
@@ -931,30 +1035,20 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                         ),
                       );
                       if (confirmed == true) {
-                        final ok = item.status == ListingStatus.draft
-                            ? await ref
-                                  .read(sellerListingsNotifierProvider.notifier)
-                                  .deleteDraft(item.id)
-                            : await ref
-                                  .read(sellerListingsNotifierProvider.notifier)
-                                  .deleteListing(item.id);
+                        final ok = await ref
+                            .read(sellerListingsNotifierProvider.notifier)
+                            .deleteDraft(item.id);
                         if (mounted && ok) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                item.status == ListingStatus.draft
-                                    ? 'Đã xóa bản nháp.'
-                                    : 'Đã gỡ tin đăng.',
-                              ),
+                            const SnackBar(
+                              content: Text('Đã xóa bản nháp.'),
                             ),
                           );
                         } else if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
+                            const SnackBar(
                               content: Text(
-                                item.status == ListingStatus.draft
-                                    ? 'Không thể xóa bản nháp. Vui lòng thử lại.'
-                                    : 'Không thể gỡ tin đăng. Vui lòng thử lại.',
+                                'Không thể xóa bản nháp. Vui lòng thử lại.',
                               ),
                               backgroundColor: AppColors.error,
                             ),
@@ -965,6 +1059,8 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                       context.push('/chats');
                     } else if (val == 'shipping_package') {
                       await _showUpdateShippingPackageDialog(item);
+                    } else if (val == 'reclassify_item') {
+                      await _showReclassifyItemDialog(item);
                     } else if (val == 'edit') {
                       await context.push('/create-listing/${item.id}/edit');
                       if (mounted) {
@@ -974,78 +1070,89 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                       }
                     }
                   },
-                  itemBuilder: (ctx) => [
-                    if (item.sellerActions == null ||
-                        item.sellerActions!.editContent)
+                  itemBuilder: (ctx) {
+                    final actions = item.effectiveSellerActions;
+                    return [
+                      if (actions.editContent)
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 18,
+                                color: AppColors.textSecondary,
+                              ),
+                              SizedBox(width: 10),
+                              Text('Chỉnh sửa tin đăng'),
+                            ],
+                          ),
+                        ),
+                      if (actions.updateShippingPackage)
+                        const PopupMenuItem(
+                          value: 'shipping_package',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.inventory_2_outlined,
+                                size: 18,
+                                color: AppColors.textSecondary,
+                              ),
+                              SizedBox(width: 10),
+                              Text('Sửa kích thước kiện hàng'),
+                            ],
+                          ),
+                        ),
+                      if (actions.reclassifyItem)
+                        const PopupMenuItem(
+                          value: 'reclassify_item',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.category_outlined,
+                                size: 18,
+                                color: AppColors.textSecondary,
+                              ),
+                              SizedBox(width: 10),
+                              Text('Chọn lại loại thiết bị'),
+                            ],
+                          ),
+                        ),
                       const PopupMenuItem(
-                        value: 'edit',
+                        value: 'chat',
                         child: Row(
                           children: [
                             Icon(
-                              Icons.edit_outlined,
+                              Icons.chat_bubble_outline,
                               size: 18,
                               color: AppColors.textSecondary,
                             ),
                             SizedBox(width: 10),
-                            Text('Chỉnh sửa tin đăng'),
+                            Text('Tin nhắn liên quan'),
                           ],
                         ),
                       ),
-                    if (item.sellerActions?.updateShippingPackage == true ||
-                        (item.sellerActions == null &&
-                            (item.status == ListingStatus.active ||
-                                item.status == ListingStatus.draft ||
-                                item.status == ListingStatus.pending ||
-                                item.status ==
-                                    ListingStatus.pendingInspection)))
-                      const PopupMenuItem(
-                        value: 'shipping_package',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.inventory_2_outlined,
-                              size: 18,
-                              color: AppColors.textSecondary,
-                            ),
-                            SizedBox(width: 10),
-                            Text('Sửa kích thước kiện hàng'),
-                          ],
+                      if (item.status == ListingStatus.draft &&
+                          actions.editContent)
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: AppColors.error,
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Xóa bản nháp',
+                                style: TextStyle(color: AppColors.error),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    const PopupMenuItem(
-                      value: 'chat',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.chat_bubble_outline,
-                            size: 18,
-                            color: AppColors.textSecondary,
-                          ),
-                          SizedBox(width: 10),
-                          Text('Tin nhắn liên quan'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.delete_outline,
-                            size: 18,
-                            color: AppColors.error,
-                          ),
-                          SizedBox(width: 10),
-                          Text(
-                            item.status == ListingStatus.draft
-                                ? 'Xóa bản nháp'
-                                : 'Gỡ tin đăng',
-                            style: TextStyle(color: AppColors.error),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                    ];
+                  },
                 ),
               ],
             ),

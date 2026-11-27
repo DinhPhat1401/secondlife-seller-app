@@ -6,22 +6,30 @@ import '../domain/negotiation_model.dart';
 class NegotiationsState {
   final bool isLoading;
   final String? errorMessage;
+  final String? actionErrorMessage;
+  final Set<String> mutatingIds;
   final List<NegotiationModel> negotiations;
 
   const NegotiationsState({
     this.isLoading = false,
     this.errorMessage,
+    this.actionErrorMessage,
+    this.mutatingIds = const {},
     this.negotiations = const [],
   });
 
   NegotiationsState copyWith({
     bool? isLoading,
     String? errorMessage,
+    String? actionErrorMessage,
+    Set<String>? mutatingIds,
     List<NegotiationModel>? negotiations,
   }) {
     return NegotiationsState(
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
+      actionErrorMessage: actionErrorMessage,
+      mutatingIds: mutatingIds ?? this.mutatingIds,
       negotiations: negotiations ?? this.negotiations,
     );
   }
@@ -54,25 +62,59 @@ class SellerNegotiationsNotifier extends Notifier<NegotiationsState> {
   }
 
   Future<bool> acceptNegotiation(String id) async {
+    if (state.mutatingIds.contains(id)) return false;
+    state = state.copyWith(
+      mutatingIds: {...state.mutatingIds, id},
+      actionErrorMessage: null,
+    );
     try {
       final updated = await _repository.acceptNegotiation(id);
       final updatedList =
           state.negotiations.map((item) => item.id == id ? updated : item).toList();
-      state = state.copyWith(negotiations: updatedList);
+      final nextMutating = Set<String>.from(state.mutatingIds)..remove(id);
+      state = state.copyWith(
+        negotiations: updatedList,
+        mutatingIds: nextMutating,
+        actionErrorMessage: null,
+      );
       return true;
     } catch (e) {
+      final nextMutating = Set<String>.from(state.mutatingIds)..remove(id);
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      state = state.copyWith(
+        mutatingIds: nextMutating,
+        actionErrorMessage: msg,
+        errorMessage: state.errorMessage,
+      );
       return false;
     }
   }
 
   Future<bool> rejectNegotiation(String id) async {
+    if (state.mutatingIds.contains(id)) return false;
+    state = state.copyWith(
+      mutatingIds: {...state.mutatingIds, id},
+      actionErrorMessage: null,
+    );
     try {
       final updated = await _repository.rejectNegotiation(id);
       final updatedList =
           state.negotiations.map((item) => item.id == id ? updated : item).toList();
-      state = state.copyWith(negotiations: updatedList);
+      final nextMutating = Set<String>.from(state.mutatingIds)..remove(id);
+      state = state.copyWith(
+        negotiations: updatedList,
+        mutatingIds: nextMutating,
+        actionErrorMessage: null,
+      );
       return true;
     } catch (e) {
+      final nextMutating = Set<String>.from(state.mutatingIds)..remove(id);
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      state = state.copyWith(
+        mutatingIds: nextMutating,
+        actionErrorMessage: msg,
+        errorMessage: state.errorMessage,
+      );
       return false;
     }
   }

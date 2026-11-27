@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
+import 'package:secondlife_app_seller/features/listings/presentation/widgets/vnd_currency_formatter.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_text_field.dart';
 import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
@@ -18,14 +19,20 @@ class Step4AiPricing extends ConsumerStatefulWidget {
 class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
   final _priceController = TextEditingController();
   final _currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
+  bool _showHistory = false;
 
   @override
   void initState() {
     super.initState();
     final state = ref.read(createListingNotifierProvider);
     if (state.userPriceVnd > 0) {
-      _priceController.text = state.userPriceVnd.toInt().toString();
+      _priceController.text = formatVndInput(state.userPriceVnd);
     }
+    Future.microtask(
+      () => ref
+          .read(createListingNotifierProvider.notifier)
+          .loadValuationHistory(),
+    );
   }
 
   @override
@@ -36,7 +43,7 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
 
   void _applyPrice(double price) {
     setState(() {
-      _priceController.text = price.toInt().toString();
+      _priceController.text = formatVndInput(price);
     });
     ref.read(createListingNotifierProvider.notifier).setUserPrice(price);
   }
@@ -127,19 +134,116 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
             isLoading: state.isLoading,
             onPressed: hasValuationCredits
                 ? () async {
-                    await ref
+                    final ok = await ref
                         .read(createListingNotifierProvider.notifier)
                         .estimatePrice();
-                    final updatedEst = ref
-                        .read(createListingNotifierProvider)
-                        .priceEstimation;
-                    if (updatedEst != null && updatedEst.estimatedPrice > 0) {
-                      _applyPrice(updatedEst.estimatedPrice);
+                    if (!context.mounted) return;
+                    if (ok) {
+                      final updatedEst = ref
+                          .read(createListingNotifierProvider)
+                          .priceEstimation;
+                      if (updatedEst != null && updatedEst.estimatedPrice > 0) {
+                        _applyPrice(updatedEst.estimatedPrice);
+                      }
+                    } else {
+                      final err =
+                          ref.read(createListingNotifierProvider).errorMessage ??
+                          'Định giá AI thất bại. Vui lòng thử lại.';
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(err),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
                     }
                   }
                 : null,
           ),
-          const SizedBox(height: 20),
+          if (state.errorMessage != null && state.errorMessage!.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.errorLight,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    size: 18,
+                    color: AppColors.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.errorMessage!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (state.valuationHistory.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _showHistory = !_showHistory),
+                icon: Icon(
+                  _showHistory ? Icons.expand_less : Icons.history_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  'Lịch sử định giá (${state.valuationHistory.length})',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+            if (_showHistory)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: state.valuationHistory.take(5).map((item) {
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        _currencyFormat.format(item.estimatedPrice),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Khoảng: ${_currencyFormat.format(item.priceMin)} - ${_currencyFormat.format(item.priceMax)}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => _applyPrice(item.estimatedPrice),
+                        child: const Text('Dùng giá'),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+          ],
+          const SizedBox(height: 16),
 
           // AI Estimation Results Card
           if (est != null) ...[
@@ -316,15 +420,21 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
 
           SlTextField(
             label: 'Giá Bán Mong Muốn Của Bạn (VNĐ) *',
-            hint: 'VD: 850000',
+            hint: 'VD: 850.000',
             controller: _priceController,
             keyboardType: TextInputType.number,
+            inputFormatters: const [VndCurrencyInputFormatter()],
             onChanged: (val) {
-              final num = double.tryParse(val) ?? 0.0;
+              final parsed = parseVndDigits(val);
               ref
                   .read(createListingNotifierProvider.notifier)
-                  .setUserPrice(num);
+                  .setUserPrice(parsed);
             },
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Mức giá hợp lệ từ 1.000đ đến 1.000.000.000đ (1 tỷ VNĐ).',
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 16),
 
@@ -416,11 +526,24 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
             ),
             onPressed: state.highValuePolicyLoaded
                 ? () {
-                    final price = double.tryParse(_priceController.text) ?? 0.0;
-                    if (price <= 0) {
+                    final price = parseVndDigits(_priceController.text);
+                    if (price < CreateListingState.minSellingPriceVnd) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Vui lòng nhập giá bán lớn hơn 0'),
+                          content: Text(
+                            'Vui lòng nhập giá bán tối thiểu 1.000đ.',
+                          ),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
+                      return;
+                    }
+                    if (price > CreateListingState.maxSellingPriceVnd) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Giá bán không được vượt quá 1.000.000.000đ (1 tỷ VNĐ).',
+                          ),
                           backgroundColor: AppColors.error,
                         ),
                       );

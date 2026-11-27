@@ -1,8 +1,9 @@
 import 'dart:convert';
 
 enum OrderStatus {
+  pendingPayment('PENDING_PAYMENT', 'Chờ người mua thanh toán'),
   pending('PENDING', 'Chờ xác nhận'),
-  pendingFinalPayment('PENDING_FINAL_PAYMENT', 'Chờ buyer thanh toán (6h)'),
+  pendingFinalPayment('PENDING_FINAL_PAYMENT', 'Chờ trả tiền sau kiểm định'),
   confirmed('CONFIRMED', 'Đã xác nhận'),
   shipping('SHIPPING', 'Đang vận chuyển'),
   delivered('DELIVERED', 'Đã giao thành công'),
@@ -16,11 +17,14 @@ enum OrderStatus {
   const OrderStatus(this.code, this.label);
 
   static OrderStatus fromString(String? val) {
-    switch (val?.toUpperCase()) {
+    switch (val?.trim().toUpperCase()) {
       case 'PENDING':
+      case 'PROCESSING':
         return OrderStatus.pending;
-      case 'PENDING_FINAL_PAYMENT':
+      case 'PENDING_PAYMENT':
       case 'AWAITING_PAYMENT':
+        return OrderStatus.pendingPayment;
+      case 'PENDING_FINAL_PAYMENT':
         return OrderStatus.pendingFinalPayment;
       case 'CONFIRMED':
         return OrderStatus.confirmed;
@@ -28,6 +32,7 @@ enum OrderStatus {
       case 'SHIPPED':
         return OrderStatus.shipping;
       case 'DELIVERED':
+      case 'COMPLETED':
         return OrderStatus.delivered;
       case 'EXPIRED':
         return OrderStatus.expired;
@@ -139,13 +144,20 @@ class SellerOrderModel {
   final double platformFee;
   final double netPayout;
   final OrderStatus status;
+  final String rawStatus;
   final String? escrowStatus;
+  final String? cancelReason;
+  final String? cancelledBy;
   final bool hasActiveDispute;
   final DateTime? sellerConfirmedAt;
   final DateTime? sellerReadyAt;
   final DateTime? confirmationDeadline;
   final DateTime? finalPaymentDeadline;
+  final DateTime? carrierPickedUpAt;
+  final DateTime? shippingDeliveredAt;
   final bool hasInspection;
+  final String? inspectionOrderType;
+  final String? linkedInspectionId;
   final String? shipmentId;
   final String? createdAt;
   final String? updatedAt;
@@ -167,13 +179,20 @@ class SellerOrderModel {
     this.platformFee = 0.0,
     required this.netPayout,
     required this.status,
+    this.rawStatus = '',
     this.escrowStatus,
+    this.cancelReason,
+    this.cancelledBy,
     this.hasActiveDispute = false,
     this.sellerConfirmedAt,
     this.sellerReadyAt,
     this.confirmationDeadline,
     this.finalPaymentDeadline,
+    this.carrierPickedUpAt,
+    this.shippingDeliveredAt,
     this.hasInspection = false,
+    this.inspectionOrderType,
+    this.linkedInspectionId,
     this.shipmentId,
     this.createdAt,
     this.updatedAt,
@@ -254,7 +273,14 @@ class SellerOrderModel {
       platformFee: platformFee,
       netPayout: netPayout,
       status: OrderStatus.fromString(json['status']?.toString()),
+      rawStatus: (json['status']?.toString() ?? '').trim(),
       escrowStatus: json['escrowStatus']?.toString(),
+      cancelReason:
+          (json['cancelReason'] ??
+                  json['cancellationReason'] ??
+                  json['reasonCode'])
+              ?.toString(),
+      cancelledBy: json['cancelledBy']?.toString(),
       hasActiveDispute: json['hasActiveDispute'] == true,
       sellerConfirmedAt: DateTime.tryParse(
         json['sellerConfirmedAt']?.toString() ?? '',
@@ -266,7 +292,15 @@ class SellerOrderModel {
       finalPaymentDeadline: DateTime.tryParse(
         json['finalPaymentDeadline']?.toString() ?? '',
       ),
+      carrierPickedUpAt: DateTime.tryParse(
+        json['carrierPickedUpAt']?.toString() ?? '',
+      ),
+      shippingDeliveredAt: DateTime.tryParse(
+        json['shippingDeliveredAt']?.toString() ?? '',
+      ),
       hasInspection: json['hasInspection'] as bool? ?? false,
+      inspectionOrderType: json['inspectionOrderType']?.toString(),
+      linkedInspectionId: json['linkedInspectionId']?.toString(),
       shipmentId: json['shipmentId']?.toString(),
       createdAt: json['createdAt']?.toString() ?? '',
       updatedAt: json['updatedAt']?.toString(),
@@ -297,25 +331,66 @@ class SellerOrderModel {
     if (feedItem['orderReturn'] != null) {
       orderJson['orderReturn'] = feedItem['orderReturn'];
     }
-    if (feedItem['inspection'] is Map) {
+    final inspection = feedItem['inspection'];
+    if (inspection is Map) {
       orderJson['hasInspection'] = true;
+      orderJson['inspectionOrderType'] ??= inspection['orderType'];
+      orderJson['linkedInspectionId'] ??= inspection['id'];
     }
     return SellerOrderModel.fromJson(orderJson);
   }
 
   bool get isPendingFinalPayment => status == OrderStatus.pendingFinalPayment;
-  bool get isExpiredOrForfeited =>
-      status == OrderStatus.expired ||
-      (status == OrderStatus.cancelled && hasInspection);
+  bool get isAtCenterInspection =>
+      inspectionOrderType?.toUpperCase() == 'AT_CENTER';
+  bool get isCompletedReleased =>
+      rawStatus.toUpperCase() == 'COMPLETED' ||
+      escrowStatus?.toUpperCase() == 'RELEASED';
+  bool get isSellerCancelled {
+    final reason = (cancelReason ?? '').toUpperCase();
+    final by = (cancelledBy ?? '').toUpperCase();
+    return by == 'SELLER' || reason.startsWith('SELLER_');
+  }
+
+  /// True ONLY when an inspection order expired or was forfeited due to
+  /// buyer missing the final payment deadline — never for regular orders
+  /// without inspection or seller-cancelled orders.
+  bool get isExpiredOrForfeited {
+    if (!hasInspection) return false;
+    if (status == OrderStatus.expired) return true;
+    if (status == OrderStatus.cancelled) {
+      if (isSellerCancelled) return false;
+      final reason = (cancelReason ?? '').toUpperCase();
+      final escrow = (escrowStatus ?? '').toUpperCase();
+      return reason.contains('EXPIRED') ||
+          reason.contains('FORFEIT') ||
+          reason.contains('FINAL_PAYMENT') ||
+          escrow == 'FORFEITED' ||
+          (finalPaymentDeadline != null &&
+              finalPaymentDeadline!.isBefore(DateTime.now()));
+    }
+    return false;
+  }
   bool get canSellerConfirm =>
       (status == OrderStatus.pending || status == OrderStatus.confirmed) &&
+      status != OrderStatus.pendingPayment &&
+      status != OrderStatus.pendingFinalPayment &&
+      (escrowStatus == null || escrowStatus!.toUpperCase() == 'HELD') &&
       sellerConfirmedAt == null;
-  bool get canMarkReadyForPickup =>
-      (status == OrderStatus.confirmed || sellerConfirmedAt != null) &&
+  bool get canSellerDispatchDirect =>
+      !hasActiveDispute &&
+      !isAtCenterInspection &&
+      sellerConfirmedAt != null &&
       status != OrderStatus.shipping &&
       status != OrderStatus.delivered &&
       status != OrderStatus.cancelled &&
-      sellerReadyAt == null;
+      status != OrderStatus.expired &&
+      shippingDeliveredAt == null &&
+      (escrowStatus == null ||
+          escrowStatus!.toUpperCase() == 'HELD' ||
+          escrowStatus!.toUpperCase() == 'FROZEN');
+  bool get canMarkReadyForPickup =>
+      canSellerDispatchDirect && sellerReadyAt == null;
 }
 
 List<String> parseEvidencePhotosFromNote(String? note) {
@@ -647,7 +722,8 @@ class SellerInspectionOrderModel {
       appealReason: json['appealReason']?.toString(),
       appealDeadline: _parseDate(json['appealDeadline']),
       reputationPenaltyApplied: json['reputationPenaltyApplied'] as bool?,
-      reputationPenaltyPoints: json['reputationPenaltyPoints'] as int?,
+      reputationPenaltyPoints:
+          (json['reputationPenaltyPoints'] as num?)?.toInt(),
       inspectionCenterId: json['inspectionCenterId']?.toString(),
       inspectionCenterName: json['inspectionCenterName']?.toString(),
       inspectionCenterAddress: json['inspectionCenterAddress']?.toString(),
@@ -664,6 +740,8 @@ class SellerInspectionOrderModel {
       inspectionScope?.toUpperCase() == 'PRE_LISTING' ||
       (preListingQuoteId != null && preListingQuoteId!.isNotEmpty);
   bool get canSellerRespond => status == 'WAITING_SELLER_APPROVAL';
+  bool get canCreateHubInboundShipment =>
+      isAtCenter && status.toUpperCase() == 'CONFIRMED_PENDING_DISPATCH';
   bool get hasCounterAppointment =>
       appointmentStatus?.toUpperCase() == 'COUNTERED_BY_CENTER' &&
       counterScheduledAt != null;
@@ -745,6 +823,8 @@ class SellerInspectionOrderModel {
         return 'Đã đủ phí - Chờ gửi hàng';
       case 'DISPATCHED':
         return isAtHome ? 'Đã phân công KTV' : 'Đang chuyển tới trung tâm';
+      case 'RECEIVED_AT_CENTER':
+        return 'Trung tâm đã nhận hàng';
       case 'SCHEDULED':
         return 'Đã lên lịch hẹn';
       case 'INSPECTING':
@@ -753,6 +833,10 @@ class SellerInspectionOrderModel {
         return 'Kiểm định ĐẠT';
       case 'FAILED':
         return 'Kiểm định KHÔNG ĐẠT';
+      case 'PAYMENT_EXPIRED':
+        return 'Hết hạn thanh toán phí';
+      case 'COMPLETED':
+        return 'Hoàn tất kiểm định';
       case 'CANCELLED':
         return 'Đã hủy kiểm định';
       case 'DELIVERING_TO_BUYER':
@@ -760,5 +844,95 @@ class SellerInspectionOrderModel {
       default:
         return status;
     }
+  }
+
+  bool get isBuyerRejectedOrExpired {
+    final cs = (customerStatus ?? '').toUpperCase();
+    if (cs.contains('REJECT') || cs.contains('EXPIRED')) return true;
+    final st = status.toUpperCase();
+    if (st == 'PASSED' &&
+        finalPaymentPaidAt == null &&
+        finalPaymentDeadline != null &&
+        finalPaymentDeadline!.isBefore(DateTime.now())) {
+      return true;
+    }
+    return false;
+  }
+
+  bool get shouldCheckReturnFee {
+    final st = status.toUpperCase();
+    return isAtCenter &&
+        id.isNotEmpty &&
+        (st == 'FAILED' ||
+            st == 'CANCELLED' ||
+            st == 'PAYMENT_EXPIRED' ||
+            isBuyerRejectedOrExpired ||
+            feeSettledAt != null);
+  }
+}
+
+class InspectionReturnFeeShareModel {
+  final int percent;
+  final double collected;
+  final double outstanding;
+
+  const InspectionReturnFeeShareModel({
+    required this.percent,
+    required this.collected,
+    required this.outstanding,
+  });
+
+  factory InspectionReturnFeeShareModel.fromJson(Map<String, dynamic> json) {
+    return InspectionReturnFeeShareModel(
+      percent: (json['percent'] as num?)?.toInt() ?? 0,
+      collected: (json['collected'] as num?)?.toDouble() ?? 0.0,
+      outstanding: (json['outstanding'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class InspectionReturnFeeModel {
+  final double? reserveFee;
+  final double? quotedFee;
+  final double? actualFee;
+  final InspectionReturnFeeShareModel buyer;
+  final InspectionReturnFeeShareModel seller;
+
+  const InspectionReturnFeeModel({
+    this.reserveFee,
+    this.quotedFee,
+    this.actualFee,
+    required this.buyer,
+    required this.seller,
+  });
+
+  bool get hasAnyAdjustment =>
+      quotedFee != null ||
+      actualFee != null ||
+      buyer.collected > 0 ||
+      buyer.outstanding > 0 ||
+      seller.collected > 0 ||
+      seller.outstanding > 0;
+
+  static InspectionReturnFeeModel? tryFromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final payload = map['data'] is Map
+        ? Map<String, dynamic>.from(map['data'] as Map)
+        : map;
+    final buyerRaw = payload['buyer'];
+    final sellerRaw = payload['seller'];
+    if (buyerRaw is! Map || sellerRaw is! Map) return null;
+    return InspectionReturnFeeModel(
+      reserveFee: (payload['reserveFee'] as num?)?.toDouble(),
+      quotedFee: (payload['quotedFee'] as num?)?.toDouble(),
+      actualFee: (payload['actualFee'] as num?)?.toDouble(),
+      buyer: InspectionReturnFeeShareModel.fromJson(
+        Map<String, dynamic>.from(buyerRaw),
+      ),
+      seller: InspectionReturnFeeShareModel.fromJson(
+        Map<String, dynamic>.from(sellerRaw),
+      ),
+    );
   }
 }

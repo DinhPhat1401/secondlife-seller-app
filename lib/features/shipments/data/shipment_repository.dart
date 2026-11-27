@@ -20,12 +20,38 @@ class ShipmentRepository {
   List<Map<String, dynamic>> _extractList(dynamic raw) {
     if (raw == null) return [];
     if (raw is List) {
-      return raw.whereType<Map<String, dynamic>>().toList();
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
     }
-    if (raw is Map<String, dynamic>) {
-      final inner = raw['data'] ?? raw['items'] ?? raw['content'] ?? raw['shipments'] ?? raw['events'];
+    if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+      final inner =
+          map['data'] ??
+          map['items'] ??
+          map['content'] ??
+          map['shipments'] ??
+          map['events'];
       if (inner is List) {
-        return inner.whereType<Map<String, dynamic>>().toList();
+        return inner
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+      if (inner is Map) {
+        final nested =
+            inner['content'] ??
+            inner['items'] ??
+            inner['shipments'] ??
+            inner['events'] ??
+            inner['data'];
+        if (nested is List) {
+          return nested
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
       }
     }
     return [];
@@ -67,6 +93,52 @@ class ShipmentRepository {
     );
     final list = _extractList(response.data);
     return list.map(ShipmentTrackingModel.fromJson).toList();
+  }
+
+  /// POST /api/v1/orders/{orderId}/shipments (Seller outbound leg: SELLER_TO_BUYER)
+  Future<ShipmentTrackingModel> createOrderShipment(
+    String orderId, {
+    required String requestId,
+    required String leg,
+    String? reason,
+  }) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.orderShipments(orderId),
+      data: <String, dynamic>{
+        'requestId': requestId,
+        'leg': leg,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+    if (response.data == null) {
+      throw AppException(message: 'Hệ thống chưa xác nhận vận đơn mới.');
+    }
+    final payload = response.data!['data'] ?? response.data!;
+    return ShipmentTrackingModel.fromJson(payload as Map<String, dynamic>);
+  }
+
+  /// POST /api/v1/inspection-orders/{inspectionOrderId}/shipments (Leg 1: SELLER_TO_CENTER)
+  Future<ShipmentTrackingModel> createInspectionShipment(
+    String inspectionOrderId, {
+    required String requestId,
+    required String leg,
+    String? reason,
+  }) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.inspectionOrderShipments(inspectionOrderId),
+      data: <String, dynamic>{
+        'requestId': requestId,
+        'leg': leg,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+    if (response.data == null) {
+      throw AppException(
+        message: 'Hệ thống chưa xác nhận vận đơn gửi Trung tâm Kiểm định.',
+      );
+    }
+    final payload = response.data!['data'] ?? response.data!;
+    return ShipmentTrackingModel.fromJson(payload as Map<String, dynamic>);
   }
 
   Future<List<ShipmentTimelineEvent>> getShipmentEvents(String shipmentId) async {
@@ -148,8 +220,9 @@ class ShipmentRepository {
       );
       final list = _extractList(response.data);
       return list.map(ReturnShippingDeductionModel.fromJson).toList();
-    } catch (_) {
-      return const [];
+    } catch (e) {
+      if (e is AppException) rethrow;
+      throw AppException(message: 'Lỗi tải lịch sử cấn trừ cước hoàn: $e');
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../orders/presentation/order_providers.dart';
 import '../../domain/post_models.dart';
+import '../create_listing_providers.dart';
 import '../seller_listings_providers.dart';
 
 Future<void> showPreListingInspectionSheet(
@@ -89,6 +90,13 @@ class _PreListingInspectionSheetState
   Future<void> _confirmInspection() async {
     final quote = _quote;
     if (quote == null || quote.quoteId.isEmpty) return;
+    if (quote.isExpired) {
+      setState(() {
+        _error =
+            'Báo giá kiểm định đã hết hạn (hiệu lực 15 phút). Vui lòng bấm lấy báo giá mới.';
+      });
+      return;
+    }
     if (!_consentZin) {
       setState(() {
         _error = 'Vui lòng tích cam kết thiết bị nguyên zin / đúng mô tả.';
@@ -489,8 +497,10 @@ class _PreListingInspectionSheetState
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: () {
+                      final router = GoRouter.of(context);
+                      ref.read(createListingNotifierProvider.notifier).reset();
                       Navigator.pop(context);
-                      context.go('/dashboard?tab=2');
+                      router.push('/orders', extra: const {'mode': 1});
                     },
                     icon: const Icon(Icons.assignment_outlined, size: 18),
                     label: const Text('Đi Tới Mục Đơn Kiểm Định'),

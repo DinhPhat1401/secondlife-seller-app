@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:secondlife_app_seller/core/network/api_response.dart';
+import 'package:uuid/uuid.dart';
+import 'package:secondlife_app_seller/core/network/error_handler.dart';
 import 'package:secondlife_app_seller/features/auth/presentation/auth_providers.dart';
 import 'package:secondlife_app_seller/features/shipments/data/shipment_repository.dart';
 import 'package:secondlife_app_seller/features/shipments/domain/shipment_models.dart';
+import 'package:secondlife_app_seller/features/wallet/presentation/wallet_providers.dart';
 import '../data/order_repository.dart';
 import '../domain/order_models.dart';
 
@@ -11,23 +13,45 @@ final orderRepositoryProvider = Provider<OrderRepository>((ref) {
   return OrderRepository(client: client);
 });
 
+final sellerInspectionOrderProvider = FutureProvider.autoDispose
+    .family<SellerInspectionOrderModel, String>((ref, orderId) async {
+      final order = await ref
+          .watch(orderRepositoryProvider)
+          .getInspectionOrderDetail(orderId);
+      if (ref.mounted && order.isAtCenter) {
+        ref
+            .read(orderListNotifierProvider.notifier)
+            .loadInspectionShipments(orderId);
+      }
+      return order;
+    });
+
+final sellerInspectionReturnFeeProvider = FutureProvider.autoDispose
+    .family<InspectionReturnFeeModel?, String>((ref, orderId) async {
+      return ref.watch(orderRepositoryProvider).getInspectionReturnFee(orderId);
+    });
+
 class OrderListState {
   final bool isLoading;
   final String? errorMessage;
+  final String? inspectionErrorMessage;
   final OrderStatus? selectedStatus;
   final String searchQuery;
   final List<SellerOrderModel> orders;
   final List<SellerInspectionOrderModel> inspectionOrders;
+  final Map<String, List<ShipmentTrackingModel>> orderShipmentsByOrder;
   final Map<String, List<ShipmentTrackingModel>> inspectionShipmentsByOrder;
   final Map<String, String> homeCheckInCodes;
 
   const OrderListState({
     this.isLoading = false,
     this.errorMessage,
+    this.inspectionErrorMessage,
     this.selectedStatus,
     this.searchQuery = '',
     this.orders = const [],
     this.inspectionOrders = const [],
+    this.orderShipmentsByOrder = const {},
     this.inspectionShipmentsByOrder = const {},
     this.homeCheckInCodes = const {},
   });
@@ -35,22 +59,31 @@ class OrderListState {
   OrderListState copyWith({
     bool? isLoading,
     String? errorMessage,
+    String? inspectionErrorMessage,
+    bool clearInspectionError = false,
     OrderStatus? selectedStatus,
     bool clearStatus = false,
     String? searchQuery,
     List<SellerOrderModel>? orders,
     List<SellerInspectionOrderModel>? inspectionOrders,
+    Map<String, List<ShipmentTrackingModel>>? orderShipmentsByOrder,
     Map<String, List<ShipmentTrackingModel>>? inspectionShipmentsByOrder,
     Map<String, String>? homeCheckInCodes,
   }) {
     return OrderListState(
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
-      selectedStatus:
-          clearStatus ? null : (selectedStatus ?? this.selectedStatus),
+      inspectionErrorMessage: clearInspectionError
+          ? null
+          : (inspectionErrorMessage ?? this.inspectionErrorMessage),
+      selectedStatus: clearStatus
+          ? null
+          : (selectedStatus ?? this.selectedStatus),
       searchQuery: searchQuery ?? this.searchQuery,
       orders: orders ?? this.orders,
       inspectionOrders: inspectionOrders ?? this.inspectionOrders,
+      orderShipmentsByOrder:
+          orderShipmentsByOrder ?? this.orderShipmentsByOrder,
       inspectionShipmentsByOrder:
           inspectionShipmentsByOrder ?? this.inspectionShipmentsByOrder,
       homeCheckInCodes: homeCheckInCodes ?? this.homeCheckInCodes,
@@ -61,6 +94,7 @@ class OrderListState {
 class OrderListNotifier extends Notifier<OrderListState> {
   @override
   OrderListState build() {
+    ref.onDispose(() => _readGeneration++);
     final userId = ref.watch(authNotifierProvider.select((s) => s.user?.id));
     if (userId != null && userId.isNotEmpty) {
       Future.microtask(() => loadOrders());
@@ -72,47 +106,90 @@ class OrderListNotifier extends Notifier<OrderListState> {
   OrderRepository get _repo => ref.read(orderRepositoryProvider);
   ShipmentRepository get _shipmentRepo => ref.read(shipmentRepositoryProvider);
 
+  int _readGeneration = 0;
+
   Future<void> loadOrders({OrderStatus? status, String? query}) async {
+    final generation = ++_readGeneration;
     final activeQuery = query ?? state.searchQuery;
     state = state.copyWith(
       isLoading: true,
       errorMessage: null,
+      clearInspectionError: true,
       selectedStatus: status,
       clearStatus: status == null,
       searchQuery: activeQuery,
     );
-    try {
-      final results = await Future.wait([
-        _repo.getSellerOrders(
-          status: status,
-          query: activeQuery,
-          page: 0,
-          size: 50,
-        ),
-        _repo.getSellerInspectionOrders(page: 0, size: 50),
-      ]);
-
-      final ordersPage = results[0] as PageResponse<SellerOrderModel>;
-      final inspPage = results[1] as PageResponse<SellerInspectionOrderModel>;
-
-      state = state.copyWith(
-        isLoading: false,
-        orders: ordersPage.items,
-        inspectionOrders: inspPage.items,
-      );
-
-      for (final insp in inspPage.items) {
-        if (insp.isAtCenter) {
-          loadInspectionShipments(insp.id);
+    List<SellerOrderModel>? orders;
+    List<SellerInspectionOrderModel>? inspectionOrders;
+    String? orderError;
+    String? inspectionError;
+    // Each tab can load successfully even if the other endpoint fails.
+    await Future.wait([
+      () async {
+        try {
+          final page = await _repo.getSellerOrders(
+            status: status,
+            query: activeQuery,
+            page: 0,
+            size: 50,
+          );
+          orders = page.items;
+        } catch (e) {
+          orderError = e.toString();
         }
+      }(),
+      () async {
+        try {
+          final page = await _repo.getSellerInspectionOrders(page: 0, size: 50);
+          inspectionOrders = page.items;
+        } catch (e) {
+          inspectionError = e.toString();
+        }
+      }(),
+    ]);
+    if (!ref.mounted) return;
+    if (!ref.mounted || generation != _readGeneration) return;
+    state = state.copyWith(
+      isLoading: false,
+      orders: orders,
+      inspectionOrders: inspectionOrders,
+      errorMessage: orderError,
+      inspectionErrorMessage: inspectionError,
+    );
+    for (final ord in orders ?? <SellerOrderModel>[]) {
+      if (ord.id.isNotEmpty &&
+          (ord.sellerConfirmedAt != null ||
+              ord.status == OrderStatus.confirmed ||
+              ord.status == OrderStatus.shipping ||
+              ord.status == OrderStatus.delivered ||
+              ord.orderReturn != null)) {
+        loadOrderShipments(ord.id);
       }
-    } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+    }
+    for (final insp in inspectionOrders ?? <SellerInspectionOrderModel>[]) {
+      if (insp.isAtCenter) {
+        loadInspectionShipments(insp.id);
+      }
     }
   }
 
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);
+  }
+
+  Future<List<ShipmentTrackingModel>> loadOrderShipments(String orderId) async {
+    try {
+      final list = await _shipmentRepo.getOrderShipments(orderId);
+      if (!ref.mounted) return list;
+      final updated = Map<String, List<ShipmentTrackingModel>>.from(
+        state.orderShipmentsByOrder,
+      );
+      updated[orderId] = list;
+      state = state.copyWith(orderShipmentsByOrder: updated);
+      return list;
+    } catch (_) {
+      return state.orderShipmentsByOrder[orderId] ?? const [];
+    }
   }
 
   Future<List<ShipmentTrackingModel>> loadInspectionShipments(
@@ -157,6 +234,71 @@ class OrderListNotifier extends Notifier<OrderListState> {
     }
   }
 
+  /// Synchronized with Web FE `createSellerOrderActions.ts`:
+  /// Marks order ready-for-pickup and creates/rebooks Lalamove `SELLER_TO_BUYER` shipment.
+  Future<ShipmentTrackingModel?> readyForPickupAndCreateShipment(
+    SellerOrderModel order,
+  ) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      if (order.sellerReadyAt == null) {
+        await _repo.readyForPickup(order.id);
+      }
+      ShipmentTrackingModel? createdShipment;
+      if (!order.isAtCenterInspection) {
+        final existing = await _shipmentRepo.getOrderShipments(order.id);
+        final active = existing
+            .where((s) => !s.isReturnLeg && !s.isInterruptedOrRebookable)
+            .lastOrNull;
+        if (active != null) {
+          createdShipment = active;
+        } else {
+          createdShipment = await _shipmentRepo.createOrderShipment(
+            order.id,
+            requestId: const Uuid().v4(),
+            leg: 'SELLER_TO_BUYER',
+            reason: order.hasInspection
+                ? 'Giao hàng đã qua kiểm định tại nhà Đạt chuẩn cho người mua'
+                : 'Giao hàng cho người mua qua Lalamove',
+          );
+        }
+      }
+      await loadOrders(status: state.selectedStatus);
+      return createdShipment;
+    } on AppException catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.message);
+      return null;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return null;
+    }
+  }
+
+  /// Creates Leg 1 (`SELLER_TO_CENTER`) Lalamove shipment for Hub inspection orders.
+  Future<ShipmentTrackingModel?> createHubInboundShipment(
+    String inspectionOrderId,
+  ) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      final shipment = await _shipmentRepo.createInspectionShipment(
+        inspectionOrderId,
+        requestId: const Uuid().v4(),
+        leg: 'SELLER_TO_CENTER',
+        reason: 'Bàn giao kiện hàng đến Trung tâm Kiểm định thẩm định',
+      );
+      ref.invalidate(sellerInspectionOrderProvider(inspectionOrderId));
+      await loadInspectionShipments(inspectionOrderId);
+      await loadOrders(status: state.selectedStatus);
+      return shipment;
+    } on AppException catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.message);
+      return null;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return null;
+    }
+  }
+
   Future<bool> respondInspection(
     String orderId, {
     required String action,
@@ -177,6 +319,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
         counterBuyerFeePercent: counterBuyerFeePercent,
         counterOrderType: counterOrderType,
       );
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {
@@ -195,6 +338,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
         orderId,
         preListingQuoteId: preListingQuoteId,
       );
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {
@@ -217,6 +361,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
         shift: shift,
         note: note,
       );
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {
@@ -229,6 +374,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       await _repo.acceptAppointmentCounter(orderId);
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {
@@ -269,6 +415,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
         contestedItemIds: contestedItemIds,
         note: note,
       );
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {
@@ -281,11 +428,39 @@ class OrderListNotifier extends Notifier<OrderListState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       await _repo.acceptFailedInspection(orderId);
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
+      ref.invalidate(sellerInspectionReturnFeeProvider(orderId));
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
       return false;
+    }
+  }
+
+  Future<InspectionReturnFeeModel?> payInspectionReturnFee(
+    String orderId, {
+    required double maxAmount,
+  }) async {
+    state = state.copyWith(errorMessage: null);
+    try {
+      final updated = await _repo.payInspectionReturnFee(
+        orderId,
+        maxAmount: maxAmount,
+      );
+      ref.invalidate(sellerInspectionReturnFeeProvider(orderId));
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
+      ref.invalidate(sellerWalletNotifierProvider);
+      return updated;
+    } on AppException catch (e) {
+      state = state.copyWith(errorMessage: e.message);
+      return null;
+    } catch (_) {
+      state = state.copyWith(
+        errorMessage:
+            'Không thể nộp cước hoàn từ ví lúc này. Vui lòng kiểm tra lại số dư ví.',
+      );
+      return null;
     }
   }
 

@@ -27,25 +27,39 @@ class CategoryModel {
 class ItemModel {
   final String id;
   final String categoryId;
+  final String? categoryName;
   final String name;
   final String? code;
   final String? description;
+  final bool selectable;
 
   const ItemModel({
     required this.id,
     required this.categoryId,
+    this.categoryName,
     required this.name,
     this.code,
     this.description,
+    this.selectable = true,
   });
 
   factory ItemModel.fromJson(Map<String, dynamic> json) {
+    final categoryObj = json['category'];
+    final resolvedCategoryId =
+        json['categoryId']?.toString() ??
+        (categoryObj is Map ? categoryObj['id']?.toString() : null) ??
+        '';
+    final resolvedCategoryName =
+        json['categoryName']?.toString() ??
+        (categoryObj is Map ? categoryObj['name']?.toString() : null);
     return ItemModel(
       id: json['id']?.toString() ?? '',
-      categoryId: json['categoryId']?.toString() ?? '',
-      name: json['name'] ?? '',
-      code: json['code'],
-      description: json['description'],
+      categoryId: resolvedCategoryId,
+      categoryName: resolvedCategoryName,
+      name: json['name']?.toString() ?? '',
+      code: json['code']?.toString(),
+      description: json['description']?.toString(),
+      selectable: json['selectable'] != false,
     );
   }
 }

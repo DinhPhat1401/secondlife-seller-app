@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/theme/app_colors.dart';
 
 class SlTextField extends StatelessWidget {
@@ -13,6 +14,7 @@ class SlTextField extends StatelessWidget {
   final int maxLines;
   final bool enabled;
   final void Function(String)? onChanged;
+  final List<TextInputFormatter>? inputFormatters;
 
   const SlTextField({
     super.key,
@@ -27,6 +29,7 @@ class SlTextField extends StatelessWidget {
     this.maxLines = 1,
     this.enabled = true,
     this.onChanged,
+    this.inputFormatters,
   });
 
   @override
@@ -51,6 +54,7 @@ class SlTextField extends StatelessWidget {
           maxLines: maxLines,
           enabled: enabled,
           onChanged: onChanged,
+          inputFormatters: inputFormatters,
           decoration: InputDecoration(
             hintText: hint,
             prefixIcon: prefixIcon,

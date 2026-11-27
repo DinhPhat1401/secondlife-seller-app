@@ -21,82 +21,125 @@ class PostRepository {
     String? itemCondition,
     String? brand,
     String? model,
+    String? mode,
   }) async {
     final formData = FormData();
+    final tempFilesToDelete = <File>[];
     Directory? tempDir;
     try {
       tempDir = await getTemporaryDirectory();
     } catch (_) {}
 
-    for (int i = 0; i < photos.length; i++) {
-      final photo = photos[i];
-      File uploadFile = photo;
-      try {
-        final cachePath = tempDir != null
-            ? '${tempDir.path}/upload_compressed_${DateTime.now().millisecondsSinceEpoch}_$i.jpg'
-            : '${photo.parent.path}/upload_compressed_${DateTime.now().millisecondsSinceEpoch}_$i.jpg';
-        final compressed = await FlutterImageCompress.compressAndGetFile(
-          photo.absolute.path,
-          cachePath,
-          format: CompressFormat.jpeg,
-          quality: 85,
-          minWidth: 1080,
-          minHeight: 1080,
-          keepExif: false,
-        );
-        if (compressed != null && await File(compressed.path).exists()) {
-          uploadFile = File(compressed.path);
+    try {
+      for (int i = 0; i < photos.length; i++) {
+        final photo = photos[i];
+        File uploadFile = photo;
+
+        // Avoid triple-compression: only compress here if file is large (> 2MB)
+        // or not already in an accepted static web format (jpg/jpeg/png/webp).
+        final lowerPath = photo.path.toLowerCase();
+        final isAcceptedFormat =
+            lowerPath.endsWith('.jpg') ||
+            lowerPath.endsWith('.jpeg') ||
+            lowerPath.endsWith('.png') ||
+            lowerPath.endsWith('.webp');
+        int fileBytes = 0;
+        try {
+          fileBytes = await photo.length();
+        } catch (_) {}
+
+        if (!isAcceptedFormat || fileBytes > 2 * 1024 * 1024) {
+          try {
+            final cachePath = tempDir != null
+                ? '${tempDir.path}/upload_opt_${DateTime.now().millisecondsSinceEpoch}_$i.jpg'
+                : '${photo.parent.path}/upload_opt_${DateTime.now().millisecondsSinceEpoch}_$i.jpg';
+            final compressed = await FlutterImageCompress.compressAndGetFile(
+              photo.absolute.path,
+              cachePath,
+              format: CompressFormat.jpeg,
+              quality: 86,
+              minWidth: 1200,
+              minHeight: 1200,
+              keepExif: false,
+            );
+            if (compressed != null && await File(compressed.path).exists()) {
+              uploadFile = File(compressed.path);
+              tempFilesToDelete.add(uploadFile);
+            }
+          } catch (_) {}
         }
-      } catch (_) {}
 
-      final fileName =
-          'listing_img_${DateTime.now().millisecondsSinceEpoch}_$i.jpg';
+        final uploadPathLower = uploadFile.path.toLowerCase();
+        String ext = 'jpg';
+        String subtype = 'jpeg';
+        if (uploadPathLower.endsWith('.png')) {
+          ext = 'png';
+          subtype = 'png';
+        } else if (uploadPathLower.endsWith('.webp')) {
+          ext = 'webp';
+          subtype = 'webp';
+        }
 
-      formData.files.add(
-        MapEntry(
-          'images',
-          await MultipartFile.fromFile(
-            uploadFile.path,
-            filename: fileName,
-            contentType: DioMediaType('image', 'jpeg'),
+        final fileName =
+            'listing_img_${DateTime.now().millisecondsSinceEpoch}_$i.$ext';
+
+        formData.files.add(
+          MapEntry(
+            'images',
+            await MultipartFile.fromFile(
+              uploadFile.path,
+              filename: fileName,
+              contentType: DioMediaType('image', subtype),
+            ),
           ),
+        );
+      }
+
+      if (categoryId != null && categoryId.isNotEmpty) {
+        formData.fields.add(MapEntry('categoryId', categoryId));
+      }
+      if (itemId != null && itemId.isNotEmpty) {
+        formData.fields.add(MapEntry('itemId', itemId));
+      }
+      if (itemCondition != null && itemCondition.isNotEmpty) {
+        formData.fields.add(MapEntry('itemCondition', itemCondition));
+      }
+      if (brand != null && brand.isNotEmpty) {
+        formData.fields.add(MapEntry('brand', brand));
+      }
+      if (model != null && model.isNotEmpty) {
+        formData.fields.add(MapEntry('model', model));
+      }
+      if (mode != null && mode.isNotEmpty) {
+        formData.fields.add(MapEntry('mode', mode));
+      }
+
+      final response = await client.post<Map<String, dynamic>>(
+        ApiEndpoints.postsInit,
+        data: formData,
+        options: Options(
+          contentType: 'multipart/form-data',
+          sendTimeout: const Duration(seconds: 90),
+          receiveTimeout: AppConfig.aiTimeout,
         ),
       );
-    }
 
-    if (categoryId != null && categoryId.isNotEmpty) {
-      formData.fields.add(MapEntry('categoryId', categoryId));
+      if (response.data == null) {
+        throw AppException(
+          message: 'Không nhận được dữ liệu khởi tạo tin đăng từ máy chủ',
+        );
+      }
+      final payload = response.data!['data'] ?? response.data!;
+      return PostInitResponseModel.fromJson(payload as Map<String, dynamic>);
+    } finally {
+      for (final file in tempFilesToDelete) {
+        try {
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (_) {}
+      }
     }
-    if (itemId != null && itemId.isNotEmpty) {
-      formData.fields.add(MapEntry('itemId', itemId));
-    }
-    if (itemCondition != null && itemCondition.isNotEmpty) {
-      formData.fields.add(MapEntry('itemCondition', itemCondition));
-    }
-    if (brand != null && brand.isNotEmpty) {
-      formData.fields.add(MapEntry('brand', brand));
-    }
-    if (model != null && model.isNotEmpty) {
-      formData.fields.add(MapEntry('model', model));
-    }
-
-    final response = await client.post<Map<String, dynamic>>(
-      ApiEndpoints.postsInit,
-      data: formData,
-      options: Options(
-        contentType: 'multipart/form-data',
-        sendTimeout: const Duration(seconds: 90),
-        receiveTimeout: AppConfig.aiTimeout,
-      ),
-    );
-
-    if (response.data == null) {
-      throw AppException(
-        message: 'Không nhận được dữ liệu khởi tạo tin đăng từ máy chủ',
-      );
-    }
-    final payload = response.data!['data'] ?? response.data!;
-    return PostInitResponseModel.fromJson(payload as Map<String, dynamic>);
   }
 
   Future<({String? sessionId, String reply})> sendAiChat({
@@ -106,8 +149,8 @@ class PostRepository {
   }) async {
     final fields = <String, dynamic>{
       'message': message,
-      if (sessionId != null) 'sessionId': sessionId,
-      if (postId != null) 'postId': postId,
+      'sessionId': ?sessionId,
+      'postId': ?postId,
     };
     final formData = FormData.fromMap(fields);
 
@@ -295,6 +338,7 @@ class PostRepository {
   }
 
   /// PUT /api/v1/posts/{id}/shipping-package
+  /// Matches Backend `ShippingParcel(weight, length, width, height)`.
   Future<void> updateShippingPackage({
     required String postId,
     required int weightGrams,
@@ -305,12 +349,48 @@ class PostRepository {
     await client.put<Map<String, dynamic>>(
       ApiEndpoints.postShippingPackage(postId),
       data: {
-        'weightGrams': weightGrams,
-        'lengthCm': lengthCm,
-        'widthCm': widthCm,
-        'heightCm': heightCm,
+        'weight': weightGrams,
+        'length': lengthCm,
+        'width': widthCm,
+        'height': heightCm,
       },
     );
+  }
+
+  /// GET /api/v1/shipping/vehicles?latitude=&longitude=
+  Future<ShippingVehicleCatalogModel> getShippingVehicles({
+    double? latitude,
+    double? longitude,
+  }) async {
+    final queryParams = <String, dynamic>{};
+    if (latitude != null && longitude != null) {
+      queryParams['latitude'] = latitude;
+      queryParams['longitude'] = longitude;
+    }
+    final response = await client.get<Map<String, dynamic>>(
+      ApiEndpoints.shippingVehicles,
+      queryParameters: queryParams.isNotEmpty ? queryParams : null,
+    );
+    if (response.data == null) {
+      throw AppException(
+        message: 'Không tải được danh mục phương tiện Lalamove.',
+      );
+    }
+    return ShippingVehicleCatalogModel.fromJson(response.data!);
+  }
+
+  /// GET /api/v1/posts/{postId}/draft
+  Future<Map<String, dynamic>> getDraft(String postId) async {
+    final response = await client.get<Map<String, dynamic>>(
+      ApiEndpoints.postDraft(postId),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw AppException(message: 'Không tải được thông tin bản nháp.');
+    }
+    return (data['data'] is Map<String, dynamic>
+        ? data['data'] as Map<String, dynamic>
+        : data);
   }
 
   /// GET /api/v1/inspection/high-value-policy
@@ -486,9 +566,9 @@ class PostRepository {
       );
 
       final serverLastPage = pageData?['isLast'] ?? pageData?['last'];
-      isLastPage = serverLastPage is bool
-          ? serverLastPage
-          : pageItems.length < size;
+      isLastPage = pageItems.isEmpty ||
+          currentPage >= 49 ||
+          (serverLastPage is bool ? serverLastPage : pageItems.length < size);
       currentPage++;
     }
 

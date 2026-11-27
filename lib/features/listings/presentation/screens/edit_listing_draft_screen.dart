@@ -35,6 +35,25 @@ class _EditListingDraftScreenState
   Future<void> _openWizard(Map<String, dynamic> response) async {
     final payload = response['data'];
     final listing = payload is Map<String, dynamic> ? payload : response;
+
+    // Web FE parity: check sellerActions.editContent before entering wizard.
+    final rawActions = listing['sellerActions'];
+    final rawStatus = (listing['status']?.toString() ?? 'DRAFT').toUpperCase();
+    final creditCharged = listing['listingCreditCharged'] == true;
+    final canEditContent = rawActions is Map<String, dynamic>
+        ? rawActions['editContent'] == true
+        : (!creditCharged &&
+            (rawStatus == 'DRAFT' || rawStatus == 'REJECTED'));
+    if (!canEditContent) {
+      if (!mounted) return;
+      setState(() {
+        _openingWizard = false;
+        _openErrorMessage =
+            'Bài đăng đã khóa chỉnh sửa nội dung (trạng thái: $rawStatus). Bạn chỉ có thể cập nhật kích thước kiện hàng hoặc phân loại thiết bị từ danh sách tin đăng.';
+      });
+      return;
+    }
+
     final imageData = listing['imageUrls'];
     final images = imageData is List
         ? imageData
@@ -42,6 +61,15 @@ class _EditListingDraftScreenState
               .where((url) => url.isNotEmpty)
               .toList(growable: false)
         : <String>[];
+
+    final parsedWeight =
+        int.tryParse(listing['shippingWeight']?.toString() ?? '') ?? 0;
+    final parsedLength =
+        int.tryParse(listing['shippingLength']?.toString() ?? '') ?? 0;
+    final parsedWidth =
+        int.tryParse(listing['shippingWidth']?.toString() ?? '') ?? 0;
+    final parsedHeight =
+        int.tryParse(listing['shippingHeight']?.toString() ?? '') ?? 0;
 
     final notifier = ref.read(createListingNotifierProvider.notifier);
     notifier.prepareExistingDraftForSubmission(
@@ -54,13 +82,10 @@ class _EditListingDraftScreenState
           '',
       price: double.tryParse(listing['price']?.toString() ?? '') ?? 0,
       shippingPackage: ShippingPackageModel(
-        weightGrams:
-            int.tryParse(listing['shippingWeight']?.toString() ?? '') ?? 0,
-        lengthCm:
-            int.tryParse(listing['shippingLength']?.toString() ?? '') ?? 0,
-        widthCm: int.tryParse(listing['shippingWidth']?.toString() ?? '') ?? 0,
-        heightCm:
-            int.tryParse(listing['shippingHeight']?.toString() ?? '') ?? 0,
+        weightGrams: parsedWeight > 0 ? parsedWeight : 1000,
+        lengthCm: parsedLength > 0 ? parsedLength : 20,
+        widthCm: parsedWidth > 0 ? parsedWidth : 20,
+        heightCm: parsedHeight > 0 ? parsedHeight : 20,
       ),
       imageUrls: images,
       categoryId: listing['categoryId']?.toString(),
@@ -74,6 +99,7 @@ class _EditListingDraftScreenState
       purchaseTimeNote:
           listing['purchaseDate']?.toString() ??
           listing['purchaseTimeNote']?.toString(),
+      descriptionAccepted: listing['descriptionAccepted'] == true,
     );
     // Resume the saved questionnaire/session only. The existing-draft branch
     // does not upload images or run the paid vision scan again.

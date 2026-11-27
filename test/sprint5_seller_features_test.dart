@@ -151,10 +151,9 @@ void main() {
 
     test('SupportedBank list contains key VN banks', () {
       final codes = SupportedBank.list.map((b) => b.code).toList();
-      expect(codes, contains('VCB'));
-      expect(codes, contains('MB'));
-      expect(codes, contains('TCB'));
-      expect(codes, contains('ACB'));
+      final names = SupportedBank.list.map((b) => b.name).toList();
+      expect(codes, containsAll(['970436', '970422', '970407', '970416']));
+      expect(names, containsAll(['VCB', 'MB', 'TCB', 'ACB']));
     });
   });
 
@@ -191,6 +190,22 @@ void main() {
       expect(notif.isRead, false);
       expect(notif.type, NotificationType.order);
       expect(notif.targetUrl, '/orders');
+
+      final beNotif = NotificationModel.fromJson({
+        'id': 'notif-101',
+        'title': 'Cập nhật kiểm định',
+        'message': 'Đơn kiểm định đã hoàn tất đánh giá.',
+        'type': 'INSPECTION',
+        'read': true,
+        'referenceId': 'insp-777',
+        'referenceType': 'INSPECTION_ORDER',
+        'actionUrl': '/seller/inspections/insp-777',
+        'createdAt': '2026-11-27T10:00:00Z',
+      });
+      expect(beNotif.body, 'Đơn kiểm định đã hoàn tất đánh giá.');
+      expect(beNotif.isRead, true);
+      expect(beNotif.type, NotificationType.inspection);
+      expect(beNotif.targetUrl, '/seller/inspections/insp-777');
     });
   });
 

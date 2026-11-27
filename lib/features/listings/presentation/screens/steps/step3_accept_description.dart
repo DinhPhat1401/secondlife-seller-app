@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/catalog/domain/catalog_models.dart';
 import 'package:secondlife_app_seller/features/catalog/presentation/catalog_providers.dart';
 import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
+import 'package:secondlife_app_seller/features/listings/presentation/widgets/vnd_currency_formatter.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
 
 class Step3AcceptDescription extends ConsumerStatefulWidget {
@@ -18,9 +20,60 @@ class Step3AcceptDescription extends ConsumerStatefulWidget {
 class _Step3AcceptDescriptionState
     extends ConsumerState<Step3AcceptDescription> {
   bool _skipValuation = false;
+  final _manualPriceController = TextEditingController();
+  final _currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
+
+  @override
+  void initState() {
+    super.initState();
+    final state = ref.read(createListingNotifierProvider);
+    if (state.userPriceVnd > 0) {
+      _manualPriceController.text = formatVndInput(state.userPriceVnd);
+    }
+  }
+
+  @override
+  void dispose() {
+    _manualPriceController.dispose();
+    super.dispose();
+  }
+
+  void _toggleManualPricing(bool value) {
+    setState(() => _skipValuation = value);
+    if (value) {
+      final state = ref.read(createListingNotifierProvider);
+      if (state.userPriceVnd <= 0 && state.purchasePriceVnd >= 2000) {
+        final suggested = ((state.purchasePriceVnd * 0.5) / 10000).round() * 10000.0;
+        if (suggested >= CreateListingState.minSellingPriceVnd) {
+          _manualPriceController.text = formatVndInput(suggested);
+          ref
+              .read(createListingNotifierProvider.notifier)
+              .setUserPrice(suggested);
+        }
+      }
+    }
+  }
 
   Future<void> _handleAccept() async {
     final notifier = ref.read(createListingNotifierProvider.notifier);
+    if (_skipValuation) {
+      final parsed = parseVndDigits(_manualPriceController.text);
+      if (parsed < CreateListingState.minSellingPriceVnd ||
+          parsed > CreateListingState.maxSellingPriceVnd) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              parsed < CreateListingState.minSellingPriceVnd
+                  ? 'Vui lòng nhập giá bán tối thiểu 1.000đ.'
+                  : 'Giá bán không được vượt quá 1.000.000.000đ (1 tỷ VNĐ).',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+      notifier.setUserPrice(parsed);
+    }
     final ok = await notifier.acceptDescription(skipValuation: _skipValuation);
     if (!ok && mounted) {
       final err =
@@ -150,17 +203,30 @@ class _Step3AcceptDescriptionState
                               : Colors.amber.shade300,
                         ),
                       ),
-                      child: Text(
-                        state.descriptionAccepted
-                            ? '✓ Đã xác nhận'
-                            : 'Chờ xác nhận',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: state.descriptionAccepted
-                              ? AppColors.success
-                              : Colors.amber.shade900,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (state.descriptionAccepted) ...[
+                            const Icon(
+                              Icons.check_circle_outline,
+                              size: 12,
+                              color: AppColors.success,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+                          Text(
+                            state.descriptionAccepted
+                                ? 'Đã xác nhận'
+                                : 'Chờ xác nhận',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: state.descriptionAccepted
+                                  ? AppColors.success
+                                  : Colors.amber.shade900,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -253,15 +319,22 @@ class _Step3AcceptDescriptionState
                           ),
                         ),
                       if (state.purchaseTimeNote.isNotEmpty)
-                        Text(
-                          DateTime.tryParse(state.purchaseTimeNote) != null
-                              ? 'Ngày mua: ${DateTime.parse(state.purchaseTimeNote).day.toString().padLeft(2, '0')}/${DateTime.parse(state.purchaseTimeNote).month.toString().padLeft(2, '0')}/${DateTime.parse(state.purchaseTimeNote).year}'
-                              : 'Thời gian dùng: ${state.purchaseTimeNote}',
-                          softWrap: true,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
+                        Builder(
+                          builder: (_) {
+                            final parsedDate = DateTime.tryParse(
+                              state.purchaseTimeNote,
+                            );
+                            return Text(
+                              parsedDate != null
+                                  ? 'Ngày mua: ${parsedDate.day.toString().padLeft(2, '0')}/${parsedDate.month.toString().padLeft(2, '0')}/${parsedDate.year}'
+                                  : 'Thời gian dùng: ${state.purchaseTimeNote}',
+                              softWrap: true,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            );
+                          },
                         ),
                     ],
                   ),
@@ -358,10 +431,10 @@ class _Step3AcceptDescriptionState
           ),
           const SizedBox(height: 16),
 
-          // Skip valuation option
+          // Skip valuation / Manual pricing option (Web FE parity: inline price input!)
           CheckboxListTile(
             value: _skipValuation,
-            onChanged: (val) => setState(() => _skipValuation = val ?? false),
+            onChanged: (val) => _toggleManualPricing(val ?? false),
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
             title: const Text(
@@ -369,10 +442,73 @@ class _Step3AcceptDescriptionState
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
             ),
             subtitle: const Text(
-              'Tiết kiệm 1 lượt định giá AI, chuyển thẳng sang Bước 5 để nhập giá và đăng bài.',
+              'Tiết kiệm 1 lượt định giá AI, nhập giá bán ngay tại đây và chuyển thẳng sang Bước 5.',
               style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
             ),
           ),
+          if (_skipValuation) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Nhập giá bán mong muốn (VNĐ) *',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _manualPriceController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: const [VndCurrencyInputFormatter()],
+                    decoration: InputDecoration(
+                      hintText: 'VD: 850.000',
+                      suffixText: 'đ',
+                      filled: true,
+                      fillColor: AppColors.background,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: AppColors.border),
+                      ),
+                      helperText: 'Từ 1.000đ đến 1.000.000.000đ',
+                    ),
+                    onChanged: (val) {
+                      ref
+                          .read(createListingNotifierProvider.notifier)
+                          .setUserPrice(parseVndDigits(val));
+                    },
+                  ),
+                  if (state.isHighValueListing) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Lưu ý: Giá trên ${_currencyFormat.format(state.highValueThreshold)} sẽ cần kiểm định trước khi đăng công khai.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.cyan.shade900,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
 
           // Action Buttons

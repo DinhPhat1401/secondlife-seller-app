@@ -91,15 +91,16 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
   }
 
   void _syncPackage() {
-    final weightValue = double.tryParse(_weightController.text) ?? 0;
-    final lengthValue = double.tryParse(_lengthController.text) ?? 0;
-    final widthValue = double.tryParse(_widthController.text) ?? 0;
-    final heightValue = double.tryParse(_heightController.text) ?? 0;
-    final w = (weightValue * (_weightUnit == 'kg' ? 1000 : 1)).round();
-    final dimensionFactor = _dimensionUnit == 'm' ? 100 : 1;
-    final l = (lengthValue * dimensionFactor).round();
-    final wid = (widthValue * dimensionFactor).round();
-    final h = (heightValue * dimensionFactor).round();
+    final w =
+        parseParcelBaseInteger(
+          _weightController.text,
+          _weightUnit == 'kg' ? 3 : 0,
+        ) ??
+        0;
+    final dimDecimals = _dimensionUnit == 'm' ? 2 : 0;
+    final l = parseParcelBaseInteger(_lengthController.text, dimDecimals) ?? 0;
+    final wid = parseParcelBaseInteger(_widthController.text, dimDecimals) ?? 0;
+    final h = parseParcelBaseInteger(_heightController.text, dimDecimals) ?? 0;
 
     ref
         .read(createListingNotifierProvider.notifier)
@@ -143,7 +144,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     int newUnitsPerBase,
     int decimalPlaces,
   ) {
-    final value = double.tryParse(text);
+    final value = double.tryParse(text.trim().replaceAll(',', '.'));
     if (value == null) return text;
     return _formatInput(value * oldUnitsPerBase / newUnitsPerBase, decimalPlaces);
   }
@@ -190,6 +191,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
   }
 
   void _sendMessage([String? quickText]) {
+    if (ref.read(createListingNotifierProvider).isLoading) return;
     final text = quickText ?? _chatInputController.text;
     if (text.trim().isEmpty) return;
 
@@ -431,8 +433,15 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                       final isSelected = _isAnswerSelected(entry.key, answer);
                       return ActionChip(
                         visualDensity: VisualDensity.compact,
+                        avatar: Icon(
+                          isSelected ? Icons.check_rounded : Icons.add_rounded,
+                          size: 13,
+                          color: isSelected
+                              ? Colors.white
+                              : AppColors.primary,
+                        ),
                         label: Text(
-                          '${isSelected ? '✓ ' : '+ '}$answer',
+                          answer,
                           style: TextStyle(
                             fontSize: 10,
                             color: isSelected
@@ -590,11 +599,13 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
 
   Future<void> _proceedToStep3() async {
     final notifier = ref.read(createListingNotifierProvider.notifier);
-    notifier.setTitle(_titleController.text.trim());
-    notifier.setDescription(_descController.text.trim());
+    final trimmedTitle = _titleController.text.trim();
+    final trimmedDesc = _descController.text.trim();
+    notifier.setTitle(trimmedTitle);
+    notifier.setDescription(trimmedDesc);
     _syncPackage();
 
-    if (_titleController.text.trim().isEmpty) {
+    if (trimmedTitle.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Vui lòng nhập Tiêu Đề Bài Viết'),
@@ -603,11 +614,31 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
       );
       return;
     }
-
-    if (_descController.text.trim().isEmpty) {
+    if (trimmedTitle.length > 255) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Vui lòng nhập Nội Dung Mô Tả Sản Phẩm'),
+          content: Text('Tiêu đề bài viết tối đa 255 ký tự'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    if (trimmedDesc.length < 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Vui lòng nhập Nội Dung Mô Tả Sản Phẩm tối thiểu 10 ký tự',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+    if (trimmedDesc.length > 10000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nội dung mô tả không được vượt quá 10.000 ký tự'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -844,54 +875,85 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                           minimumSize: Size.zero,
                         ),
                         icon: const Icon(Icons.send_rounded, size: 16),
-                        onPressed: () => _sendMessage(),
+                        onPressed:
+                            (state.isLoading || state.aiSessionId == null)
+                            ? null
+                            : () => _sendMessage(),
                       ),
                     ],
                   ),
                 ),
 
-                // Trigger Finalize Button
+                // Trigger Finalize Button (stacked for clean 360px mobile layout)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: SlButton(
+                      if (state.aiSessionId != null &&
+                          state.aiSessionId!.isNotEmpty) ...[
+                        SlButton(
                           text: 'Hoàn Tất & Sinh Mô Tả AI (-1 Credit)',
                           isLoading: state.isLoading,
                           onPressed: () => _handleFinalize(),
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(height: 8),
+                      ],
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                            horizontal: 12,
                             vertical: 10,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
                         ),
-                        onPressed: () {
-                          ref
-                              .read(createListingNotifierProvider.notifier)
-                              .skipToSpecs();
-                          final s = ref.read(createListingNotifierProvider);
-                          setState(() {
-                            _descController.text = s.description;
-                            if (s.title.isNotEmpty)
-                              _titleController.text = s.title;
-                          });
-                        },
+                        onPressed: state.isLoading
+                            ? null
+                            : () {
+                                ref
+                                    .read(
+                                      createListingNotifierProvider.notifier,
+                                    )
+                                    .skipToSpecs();
+                                final s = ref.read(
+                                  createListingNotifierProvider,
+                                );
+                                setState(() {
+                                  _descController.text = s.description;
+                                  if (s.title.isNotEmpty) {
+                                    _titleController.text = s.title;
+                                  }
+                                });
+                              },
                         child: const Text(
-                          'Bỏ qua AI',
-                          style: TextStyle(fontSize: 11),
+                          'Bỏ qua AI • Tạo khung mô tả mẫu',
+                          style: TextStyle(fontSize: 12),
                         ),
                       ),
                     ],
                   ),
                 ),
+                if (state.errorMessage != null &&
+                    state.errorMessage!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.errorLight,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        state.errorMessage!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -941,24 +1003,60 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                           color: AppColors.primary,
                         ),
                       ),
-                      onPressed: () async {
-                        await ref
-                            .read(createListingNotifierProvider.notifier)
-                            .suggestTitle();
-                        final t = ref.read(createListingNotifierProvider).title;
-                        if (t.isNotEmpty) {
-                          setState(() => _titleController.text = t);
-                        }
-                      },
+                      onPressed: state.isLoading
+                          ? null
+                          : () async {
+                              final ok = await ref
+                                  .read(createListingNotifierProvider.notifier)
+                                  .suggestTitle();
+                              if (!context.mounted) return;
+                              if (ok) {
+                                final t = ref
+                                    .read(createListingNotifierProvider)
+                                    .title;
+                                if (t.isNotEmpty) {
+                                  setState(() => _titleController.text = t);
+                                }
+                              } else {
+                                final err =
+                                    ref
+                                        .read(createListingNotifierProvider)
+                                        .errorMessage ??
+                                    'Không thể gợi ý tiêu đề AI lúc này.';
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(err),
+                                    backgroundColor: AppColors.error,
+                                  ),
+                                );
+                              }
+                            },
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                SlTextField(
-                  label: '',
-                  hint:
-                      'VD: Nồi Cơm Điện BlueStone 1.8L - Hàng Lướt Like New 99%',
+                TextField(
                   controller: _titleController,
+                  maxLength: 255,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText:
+                        'VD: Nồi Cơm Điện BlueStone 1.8L - Hàng Lướt Like New 99%',
+                    hintStyle: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textMuted,
+                    ),
+                    filled: true,
+                    fillColor: AppColors.background,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                  ),
                   onChanged: (v) => ref
                       .read(createListingNotifierProvider.notifier)
                       .setTitle(v),
@@ -1011,10 +1109,11 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                     : TextField(
                         controller: _descController,
                         maxLines: 6,
+                        maxLength: 10000,
                         style: const TextStyle(fontSize: 12),
                         decoration: InputDecoration(
                           hintText:
-                              'Nhập mô tả chi tiết: tình trạng thực tế, linh kiện, lý do thanh lý...',
+                              'Nhập mô tả chi tiết (tối thiểu 10 ký tự): tình trạng thực tế, linh kiện, lý do thanh lý...',
                           hintStyle: const TextStyle(
                             fontSize: 11,
                             color: AppColors.textMuted,
@@ -1185,50 +1284,122 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
-                // Vehicle suggestion badge
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isMotorbikeFriendly
-                        ? AppColors.successLight
-                        : AppColors.infoLight,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isMotorbikeFriendly
-                          ? AppColors.success.withValues(alpha: 0.3)
-                          : AppColors.info.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        isMotorbikeFriendly
-                            ? Icons.two_wheeler_outlined
-                            : Icons.local_shipping_outlined,
-                        size: 20,
-                        color: isMotorbikeFriendly
-                            ? AppColors.success
-                            : AppColors.info,
+                // Disassembly option (Web FE parity: canDisassemble)
+                const Text(
+                  'Hàng có tháo rời khi vận chuyển được không?',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text(
+                        'Không (Nguyên khối)',
+                        style: TextStyle(fontSize: 11),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          isMotorbikeFriendly
+                      selected: !state.canDisassemble,
+                      onSelected: (_) => ref
+                          .read(createListingNotifierProvider.notifier)
+                          .setCanDisassemble(false),
+                    ),
+                    ChoiceChip(
+                      label: const Text(
+                        'Có (Tháo rời được)',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      selected: state.canDisassemble,
+                      onSelected: (_) => ref
+                          .read(createListingNotifierProvider.notifier)
+                          .setCanDisassemble(true),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Dynamic Lalamove Vehicle suggestion / validation badge
+                Builder(
+                  builder: (_) {
+                    final catalog = state.vehicleCatalog;
+                    final suggested = state.suggestedVehicle;
+                    final invalidDims = !state.hasValidShippingDimensions;
+                    final noVehicleFits =
+                        !invalidDims &&
+                        catalog != null &&
+                        catalog.vehicles.isNotEmpty &&
+                        state.fittingVehicles.isEmpty;
+                    final isError = invalidDims || noVehicleFits;
+                    final badgeColor = isError
+                        ? AppColors.error
+                        : (suggested != null
+                              ? AppColors.success
+                              : (isMotorbikeFriendly
+                                    ? AppColors.success
+                                    : AppColors.info));
+                    final badgeBg = isError
+                        ? AppColors.errorLight
+                        : (suggested != null || isMotorbikeFriendly
+                              ? AppColors.successLight
+                              : AppColors.infoLight);
+                    final message = state.isLengthLessThanWidth
+                        ? 'Chiều dài phải lớn hơn hoặc bằng chiều rộng (Dài ≥ Rộng).'
+                        : invalidDims
+                        ? 'Vui lòng nhập đầy đủ khối lượng (≥ 1g) và Dài/Rộng/Cao (≥ ${catalog?.minDimensionCm ?? 1} cm).'
+                        : noVehicleFits
+                        ? 'Kiện hàng (${(w / 1000).toStringAsFixed(1)} kg, $l×$wid×$h cm) vượt giới hạn các phương tiện Lalamove hỗ trợ.'
+                        : suggested != null
+                        ? 'Phù hợp Lalamove: ${suggested.serviceType}${suggested.description.isNotEmpty ? " (${suggested.description})" : ""} • ${(w / 1000).toStringAsFixed(1)} kg'
+                        : (isMotorbikeFriendly
                               ? 'Khối lượng: ${(w / 1000).toStringAsFixed(1)} kg - Phù hợp giao bằng Xe Máy Lalamove (Tiết kiệm)'
-                              : 'Khối lượng: ${(w / 1000).toStringAsFixed(1)} kg - Yêu cầu Xe Bán Tải / Xe Tải Lalamove',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isMotorbikeFriendly
-                                ? AppColors.success
-                                : AppColors.info,
-                          ),
+                              : 'Khối lượng: ${(w / 1000).toStringAsFixed(1)} kg - Yêu cầu Xe Bán Tải / Xe Tải Lalamove');
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: badgeColor.withValues(alpha: 0.35),
                         ),
                       ),
-                    ],
-                  ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isError
+                                ? Icons.warning_amber_rounded
+                                : (isMotorbikeFriendly
+                                      ? Icons.two_wheeler_outlined
+                                      : Icons.local_shipping_outlined),
+                            size: 20,
+                            color: badgeColor,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              message,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: badgeColor,
+                              ),
+                            ),
+                          ),
+                          if (state.vehicleCatalogError != null)
+                            TextButton(
+                              onPressed: () => ref
+                                  .read(createListingNotifierProvider.notifier)
+                                  .loadShippingVehicleCatalog(),
+                              child: const Text(
+                                'Tải lại xe',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

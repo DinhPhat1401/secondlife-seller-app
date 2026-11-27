@@ -2,11 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/post_repository.dart';
 import '../domain/post_models.dart';
-
-final postRepositoryProvider = Provider<PostRepository>((ref) {
-  final client = ref.watch(apiClientProvider);
-  return PostRepository(client: client);
-});
+import 'create_listing_providers.dart' show postRepositoryProvider;
 
 class SellerListingsState {
   final List<SellerListingItemModel> listings;
@@ -182,15 +178,35 @@ class SellerListingsNotifier extends Notifier<SellerListingsState> {
     }
   }
 
+  Future<bool> reclassifyItem({
+    required String postId,
+    required String itemId,
+  }) async {
+    try {
+      await _repository.reclassifyPostItem(postId: postId, itemId: itemId);
+      await loadListings();
+      state = state.copyWith(
+        actionSuccessMessage: 'Đã cập nhật loại thiết bị thành công.',
+        errorMessage: null,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
   Future<bool> deleteDraft(String postId) async {
     try {
       await _repository.deleteDraft(postId);
       state = state.copyWith(
         listings: state.listings.where((item) => item.id != postId).toList(),
         actionSuccessMessage: 'Đã xóa bản nháp.',
+        errorMessage: null,
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
       return false;
     }
   }

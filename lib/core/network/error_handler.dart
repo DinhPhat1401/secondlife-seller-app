@@ -38,8 +38,8 @@ class AppException implements Exception {
 
       if (response.data is Map<String, dynamic>) {
         final data = response.data as Map<String, dynamic>;
-        message = data['message'] ?? data['error'];
-        errorCode = data['errorCode'] ?? data['code'];
+        message = (data['message'] ?? data['error'])?.toString();
+        errorCode = (data['errorCode'] ?? data['code'])?.toString();
 
         if (data['errors'] is List && (data['errors'] as List).isNotEmpty) {
           final errorList = (data['errors'] as List).map((e) {
@@ -85,8 +85,30 @@ class AppException implements Exception {
 
       if (statusCode == 403) {
         return AppException(
-          message: 'Bạn không có quyền thực hiện thao tác này.',
+          message: message != null && message.trim().isNotEmpty
+              ? message
+              : 'Bạn không có quyền thực hiện thao tác này.',
           statusCode: 403,
+          errorCode: errorCode,
+        );
+      }
+
+      if (statusCode == 413) {
+        return AppException(
+          message:
+              'Dung lượng ảnh vượt quá giới hạn cho phép. Vui lòng chọn ảnh nhẹ hơn hoặc giảm số lượng ảnh.',
+          statusCode: 413,
+          errorCode: errorCode ?? 'PAYLOAD_TOO_LARGE',
+        );
+      }
+
+      if (statusCode == 422) {
+        return AppException(
+          message: message != null && message.trim().isNotEmpty
+              ? message
+              : 'Không tìm thấy phương tiện Lalamove phù hợp cho kích thước kiện hàng hoặc tuyến đường này.',
+          statusCode: 422,
+          errorCode: errorCode ?? 'NO_SUITABLE_VEHICLE_FOR_ROUTE',
         );
       }
 
@@ -95,6 +117,16 @@ class AppException implements Exception {
           message: 'Bạn đang thao tác quá nhanh. Vui lòng thử lại sau giây lát (Giới hạn tối đa 30 yêu cầu/phút).',
           statusCode: 429,
           errorCode: 'RATE_LIMIT_EXCEEDED',
+        );
+      }
+
+      if (statusCode == 503) {
+        return AppException(
+          message: message != null && message.trim().isNotEmpty
+              ? message
+              : 'Hệ thống kiểm duyệt ảnh/AI đang tạm bận. Vui lòng thử lại sau ít giây.',
+          statusCode: 503,
+          errorCode: errorCode ?? 'SERVICE_UNAVAILABLE',
         );
       }
 
@@ -114,7 +146,9 @@ class AppException implements Exception {
     'SELLER_NOT_VERIFIED': 'Tài khoản của bạn chưa hoàn tất định danh người bán eKYC.',
     'LISTING_CREDIT_EXHAUSTED': 'Bạn đã hết lượt đăng tin. Vui lòng mua thêm gói lượt đăng.',
     'VALUATION_CREDIT_EXHAUSTED': 'Bạn đã hết lượt định giá AI. Vui lòng mua thêm gói định giá.',
-    'SIMILAR_LISTING_COOLDOWN': 'Bạn vừa đăng một sản phẩm tương tự trong 24h qua. Hãy sử dụng tính năng Đẩy tin (Re-up).',
+    'AI_CHAT_CREDIT_EXHAUSTED': 'Bạn đã hết lượt trợ lý AI. Vui lòng mua thêm lượt hoặc chọn chế độ Tự Đăng Bài.',
+    'NO_SUITABLE_VEHICLE_FOR_ROUTE': 'Kích thước hoặc trọng lượng kiện hàng vượt quá giới hạn phương tiện Lalamove hỗ trợ tại khu vực của bạn.',
+    'SIMILAR_LISTING_COOLDOWN': 'Bạn vừa đăng một sản phẩm tương tự trong 24h qua. Vui lòng chờ hoặc chỉnh sửa tin hiện có.',
     'WALLET_INSUFFICIENT_BALANCE': 'Số dư trong ví không đủ để thực hiện giao dịch này.',
     'INSPECTION_RESULT_IMMUTABLE': 'Biên bản kiểm định này đã nộp và không thể chỉnh sửa.',
   };
@@ -128,6 +162,10 @@ class AppException implements Exception {
     'price': 'Giá bán',
     'title': 'Tiêu đề tin đăng',
     'description': 'Mô tả',
+    'weight': 'Khối lượng đóng gói',
+    'length': 'Chiều dài kiện hàng',
+    'width': 'Chiều rộng kiện hàng',
+    'height': 'Chiều cao kiện hàng',
     'shippingWeight': 'Khối lượng đóng gói',
     'shippingLength': 'Chiều dài kiện hàng',
     'shippingWidth': 'Chiều rộng kiện hàng',

@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:secondlife_app_seller/core/network/api_client.dart';
 import 'package:secondlife_app_seller/core/network/api_endpoints.dart';
 import 'package:secondlife_app_seller/core/network/api_response.dart';
+import 'package:secondlife_app_seller/core/network/error_handler.dart';
 import '../domain/order_models.dart';
 
 class OrderRepository {
@@ -34,7 +36,15 @@ class OrderRepository {
             .where((e) => e['order'] is Map<String, dynamic>)
             .map(SellerOrderModel.fromFeedItem)
             .toList();
-        if (status != null && status != OrderStatus.unknown) {
+        if (status == OrderStatus.cancelled) {
+          items = items
+              .where(
+                (o) =>
+                    o.status == OrderStatus.cancelled ||
+                    o.status == OrderStatus.expired,
+              )
+              .toList();
+        } else if (status != null && status != OrderStatus.unknown) {
           items = items.where((o) => o.status == status).toList();
         }
         return PageResponse<SellerOrderModel>(
@@ -54,7 +64,9 @@ class OrderRepository {
       'page': page,
       'size': size,
     };
-    if (status != null && status != OrderStatus.unknown) {
+    if (status != null &&
+        status != OrderStatus.unknown &&
+        status != OrderStatus.cancelled) {
       queryParams['status'] = status.code;
     }
 
@@ -63,10 +75,28 @@ class OrderRepository {
       queryParameters: queryParams,
     );
 
-    return PageResponse.fromJson(
+    final parsed = PageResponse.fromJson(
       response.data ?? {},
       (json) => SellerOrderModel.fromJson(json),
     );
+    if (status == OrderStatus.cancelled) {
+      final combined = parsed.items
+          .where(
+            (o) =>
+                o.status == OrderStatus.cancelled ||
+                o.status == OrderStatus.expired,
+          )
+          .toList();
+      return PageResponse<SellerOrderModel>(
+        items: combined,
+        page: parsed.page,
+        size: parsed.size,
+        totalElements: combined.length,
+        totalPages: parsed.totalPages,
+        isLast: parsed.isLast,
+      );
+    }
+    return parsed;
   }
 
   /// PUT /api/v1/orders/{orderId}/confirm
@@ -255,5 +285,48 @@ class OrderRepository {
     );
     final payload = response.data?['data'] ?? response.data!;
     return SellerInspectionOrderModel.fromJson(payload as Map<String, dynamic>);
+  }
+
+  /// GET /api/v1/inspection/orders/{orderId}/return-fee
+  Future<InspectionReturnFeeModel?> getInspectionReturnFee(
+    String orderId,
+  ) async {
+    try {
+      final response = await client.get<dynamic>(
+        ApiEndpoints.inspectionReturnFee(orderId),
+      );
+      return InspectionReturnFeeModel.tryFromJson(response.data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// POST /api/v1/inspection/orders/{orderId}/return-fee/pay
+  Future<InspectionReturnFeeModel> payInspectionReturnFee(
+    String orderId, {
+    required double maxAmount,
+  }) async {
+    try {
+      final response = await client.post<dynamic>(
+        ApiEndpoints.inspectionPayReturnFee(orderId),
+        data: {'maxAmount': maxAmount},
+      );
+      final parsed = InspectionReturnFeeModel.tryFromJson(response.data);
+      if (parsed == null) {
+        throw AppException(
+          message: 'Dữ liệu đối soát cước hoàn không hợp lệ.',
+        );
+      }
+      return parsed;
+    } on DioException catch (e) {
+      throw AppException.fromDio(e);
+    } on AppException {
+      rethrow;
+    } catch (_) {
+      throw AppException(
+        message:
+            'Không thể nộp cước hoàn từ ví lúc này. Vui lòng kiểm tra lại số dư ví.',
+      );
+    }
   }
 }

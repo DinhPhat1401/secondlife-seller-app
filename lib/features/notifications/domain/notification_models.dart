@@ -6,6 +6,10 @@ enum NotificationType {
   chat('CHAT', 'Tin nhắn', Icons.chat_bubble_outline_rounded, Color(0xFF10B981), Color(0xFFD1FAE5)),
   wallet('WALLET', 'Ví & Tiền', Icons.account_balance_wallet_outlined, Color(0xFFF59E0B), Color(0xFFFEF3C7)),
   inspection('INSPECTION', 'Kiểm định', Icons.verified_outlined, Color(0xFF059669), Color(0xFFCCFBF1)),
+  report('REPORT', 'Khiếu nại', Icons.gavel_outlined, Color(0xFFDC2626), Color(0xFFFEE2E2)),
+  listing('LISTING', 'Tin đăng', Icons.inventory_2_outlined, Color(0xFF0284C7), Color(0xFFE0F2FE)),
+  reputation('REPUTATION', 'Uy tín', Icons.workspace_premium_outlined, Color(0xFFD97706), Color(0xFFFEF3C7)),
+  ekyc('EKYC', 'Xác thực', Icons.badge_outlined, Color(0xFF4F46E5), Color(0xFFE0E7FF)),
   system('SYSTEM', 'Hệ thống', Icons.notifications_none_outlined, Color(0xFF6B7280), Color(0xFFF3F4F6));
 
   final String code;
@@ -19,6 +23,7 @@ enum NotificationType {
   static NotificationType fromCode(String? code) {
     switch (code?.toUpperCase()) {
       case 'ORDER':
+      case 'SHIPPING':
         return NotificationType.order;
       case 'NEGOTIATION':
         return NotificationType.negotiation;
@@ -28,6 +33,16 @@ enum NotificationType {
         return NotificationType.wallet;
       case 'INSPECTION':
         return NotificationType.inspection;
+      case 'REPORT':
+      case 'DISPUTE':
+        return NotificationType.report;
+      case 'LISTING':
+        return NotificationType.listing;
+      case 'REPUTATION':
+        return NotificationType.reputation;
+      case 'EKYC':
+        return NotificationType.ekyc;
+      case 'SECURITY':
       case 'SYSTEM':
       default:
         return NotificationType.system;
@@ -85,13 +100,13 @@ class NotificationModel {
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
     return NotificationModel(
       id: json['id']?.toString() ?? '',
-      title: json['title'] ?? 'Thông báo mới',
-      body: json['body'] ?? json['content'] ?? '',
+      title: (json['title'] ?? 'Thông báo mới').toString(),
+      body: (json['message'] ?? json['body'] ?? json['content'] ?? '').toString(),
       type: NotificationType.fromCode(json['type']?.toString() ?? json['notificationType']?.toString()),
       isRead: json['isRead'] == true || json['read'] == true,
       referenceId: json['referenceId']?.toString(),
       referenceType: json['referenceType']?.toString(),
-      targetUrl: json['targetUrl']?.toString(),
+      targetUrl: (json['actionUrl'] ?? json['targetUrl'] ?? json['deepLink'])?.toString(),
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString()) ?? DateTime.now()
           : DateTime.now(),

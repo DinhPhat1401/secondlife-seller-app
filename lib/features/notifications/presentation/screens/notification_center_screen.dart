@@ -19,10 +19,12 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
   final List<({String label, String code})> _categories = const [
     (label: 'Tất cả', code: 'ALL'),
     (label: 'Đơn hàng', code: 'ORDER'),
+    (label: 'Kiểm định', code: 'INSPECTION'),
+    (label: 'Tin đăng', code: 'LISTING'),
     (label: 'Trả giá', code: 'NEGOTIATION'),
     (label: 'Tin nhắn', code: 'CHAT'),
     (label: 'Ví & Tiền', code: 'WALLET'),
-    (label: 'Kiểm định', code: 'INSPECTION'),
+    (label: 'Khiếu nại', code: 'REPORT'),
   ];
 
   String _formatTimeAgo(DateTime dt) {
@@ -34,32 +36,135 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
     return DateFormat('dd/MM/yyyy').format(dt);
   }
 
-  void _handleNotificationTap(NotificationModel notif) {
-    ref.read(notificationNotifierProvider.notifier).markAsRead(notif.id);
+  ({String route, Object? extra})? _resolveNotificationTarget(
+    NotificationModel notif,
+  ) {
+    final rawUrl = notif.targetUrl?.trim();
+    final refType = (notif.referenceType ?? '').toUpperCase();
+    final refId = notif.referenceId?.trim();
+    final isInspectionRef =
+        notif.type == NotificationType.inspection ||
+        refType == 'INSPECTION' ||
+        refType == 'INSPECTION_ORDER';
 
-    if (notif.targetUrl != null && notif.targetUrl!.isNotEmpty) {
-      context.push(notif.targetUrl!);
-      return;
+    if (rawUrl != null && rawUrl.isNotEmpty) {
+      final parsed = Uri.tryParse(rawUrl);
+      var path = (parsed?.path ?? rawUrl).trim();
+      if (path.length > 1 && path.endsWith('/')) {
+        path = path.substring(0, path.length - 1);
+      }
+
+      if (path == '/' || path == '/dashboard' || path == '/seller/dashboard') {
+        final query = parsed?.hasQuery == true ? '?${parsed!.query}' : '';
+        return (route: '/dashboard$query', extra: null);
+      }
+
+      if (path == '/seller/onboarding' || path == '/seller-onboarding') {
+        return (route: '/seller-onboarding', extra: null);
+      }
+
+      final inspectionMatch = RegExp(
+        r'^(?:/seller/inspections|/orders/inspection)/([^/]+)(?:/decision)?$',
+      ).firstMatch(path);
+      if (inspectionMatch != null) {
+        final id = Uri.encodeComponent(inspectionMatch.group(1)!);
+        return (route: '/seller/inspections/$id', extra: null);
+      }
+
+      final orderMatch = RegExp(
+        r'^/(?:seller/)?orders/([^/]+)$',
+      ).firstMatch(path);
+      if (orderMatch != null) {
+        final id = Uri.encodeComponent(orderMatch.group(1)!);
+        if (isInspectionRef) {
+          final targetId = (refId != null && refId.isNotEmpty)
+              ? Uri.encodeComponent(refId)
+              : id;
+          return (route: '/seller/inspections/$targetId', extra: null);
+        }
+        return (route: '/seller/orders/$id', extra: null);
+      }
+
+      final editPostMatch = RegExp(
+        r'^(?:/seller/posts|/create-listing)/([^/]+)/edit$',
+      ).firstMatch(path);
+      if (editPostMatch != null) {
+        final id = Uri.encodeComponent(editPostMatch.group(1)!);
+        return (route: '/create-listing/$id/edit', extra: null);
+      }
+
+      final postMatch = RegExp(
+        r'^/(?:seller/)?posts/([^/]+)$',
+      ).firstMatch(path);
+      if (postMatch != null) {
+        return (route: '/dashboard?tab=1', extra: null);
+      }
+
+      if (path == '/negotiations' || path == '/seller/negotiations') {
+        return (route: '/negotiations', extra: null);
+      }
+
+      if (path == '/reports' ||
+          path.startsWith('/reports/') ||
+          path == '/disputes' ||
+          path == '/seller/disputes') {
+        return (route: '/disputes', extra: null);
+      }
+
+      if (path == '/wallet' || path.startsWith('/wallet/')) {
+        return (route: '/wallet', extra: null);
+      }
+
+      if (path == '/profile' || path.startsWith('/profile/')) {
+        return (route: '/profile', extra: null);
+      }
+
+      if (path == '/orders' ||
+          path == '/chats' ||
+          path.startsWith('/chats/') ||
+          path == '/reputation' ||
+          path == '/return-shipping-debt' ||
+          path.startsWith('/shipments/')) {
+        final query = parsed?.hasQuery == true ? '?${parsed!.query}' : '';
+        return (route: '$path$query', extra: null);
+      }
     }
 
     switch (notif.type) {
       case NotificationType.order:
-        context.push('/orders');
-        break;
+        return (route: '/orders', extra: null);
       case NotificationType.negotiation:
-        context.push('/negotiations');
-        break;
+        return (route: '/negotiations', extra: null);
       case NotificationType.chat:
-        context.push('/chats');
-        break;
+        return (route: '/chats', extra: null);
       case NotificationType.wallet:
-        context.push('/wallet');
-        break;
+        return (route: '/wallet', extra: null);
       case NotificationType.inspection:
-        context.push('/orders');
-        break;
+        if (refId != null && refId.isNotEmpty) {
+          return (
+            route: '/seller/inspections/${Uri.encodeComponent(refId)}',
+            extra: null,
+          );
+        }
+        return (route: '/orders', extra: const {'mode': 1});
+      case NotificationType.report:
+        return (route: '/disputes', extra: null);
+      case NotificationType.listing:
+        return (route: '/dashboard?tab=1', extra: null);
+      case NotificationType.reputation:
+        return (route: '/reputation', extra: null);
+      case NotificationType.ekyc:
+        return (route: '/seller-onboarding', extra: null);
       case NotificationType.system:
-        break;
+        return null;
+    }
+  }
+
+  void _handleNotificationTap(NotificationModel notif) {
+    ref.read(notificationNotifierProvider.notifier).markAsRead(notif.id);
+    final target = _resolveNotificationTarget(notif);
+    if (target != null && target.route.isNotEmpty) {
+      context.push(target.route, extra: target.extra);
     }
   }
 

@@ -53,9 +53,12 @@ class ReturnShippingFeeItemModel {
       collectedAmount: json['collectedAmount'] != null ? (json['collectedAmount'] as num).toDouble() : 0.0,
       debtAmount: json['debtAmount'] != null ? (json['debtAmount'] as num).toDouble() : 0.0,
       createdAt: json['createdAt'] != null
-          ? DateTime.tryParse(json['createdAt'].toString()) ?? DateTime.now()
+          ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ??
+                DateTime.now())
           : DateTime.now(),
-      assessedAt: json['assessedAt'] != null ? DateTime.tryParse(json['assessedAt'].toString()) : null,
+      assessedAt: json['assessedAt'] != null
+          ? DateTime.tryParse(json['assessedAt'].toString())?.toLocal()
+          : null,
     );
   }
 

@@ -71,7 +71,9 @@ class ReturnShippingDebtNotifier extends Notifier<ReturnShippingDebtState> {
     try {
       final deductions = await _repo.getReturnShippingDeductions();
       state = state.copyWith(deductions: deductions);
-    } catch (_) {}
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+    }
   }
 
   Future<void> refresh() async {

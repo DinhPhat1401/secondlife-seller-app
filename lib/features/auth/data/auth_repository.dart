@@ -1,3 +1,4 @@
+import '../../../core/network/error_handler.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/storage/secure_storage_service.dart';
@@ -125,13 +126,25 @@ class AuthRepository {
     final token = await storage.getAccessToken();
     if (token == null || token.isEmpty) return null;
 
-    final response = await client.get<Map<String, dynamic>>(
-      ApiEndpoints.userMe,
-    );
-    if (response.data != null) {
-      final user = UserModel.fromJson(response.data!);
-      await storage.saveUser(user.toJson());
-      return user;
+    try {
+      final response = await client.get<Map<String, dynamic>>(
+        ApiEndpoints.userMe,
+      );
+      if (response.data != null) {
+        final user = UserModel.fromJson(response.data!);
+        await storage.saveUser(user.toJson());
+        return user;
+      }
+    } on AppException catch (error) {
+      final code = error.statusCode;
+      final temporaryFailure =
+          code == null || code == 408 || code == 429 || code >= 500;
+      // Recheck storage: a rejected refresh may already have cleared auth.
+      if (temporaryFailure && await storage.getAccessToken() != null) {
+        final cachedUser = await storage.getUser();
+        if (cachedUser != null) return UserModel.fromJson(cachedUser);
+      }
+      rethrow;
     }
     return null;
   }

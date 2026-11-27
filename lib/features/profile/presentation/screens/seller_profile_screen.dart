@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/presentation/auth_providers.dart';
+import '../../../wallet/presentation/widgets/saved_bank_accounts_sheet.dart';
 import '../profile_providers.dart';
 import '../widgets/change_password_sheet.dart';
 import '../widgets/edit_profile_sheet.dart';
@@ -71,19 +72,33 @@ class SellerProfileScreen extends ConsumerWidget {
                         ),
                         child: Column(
                           children: [
-                            Stack(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(44),
-                                  child: Container(
-                                    width: 88,
-                                    height: 88,
-                                    color: AppColors.primaryLight,
-                                    child: profile.avatarUrl.isNotEmpty
-                                        ? Image.network(
-                                            profile.avatarUrl,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, __, ___) => Center(
+                            InkWell(
+                              borderRadius: BorderRadius.circular(48),
+                              onTap: () => EditProfileSheet.show(context, profile),
+                              child: Stack(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(44),
+                                    child: Container(
+                                      width: 88,
+                                      height: 88,
+                                      color: AppColors.primaryLight,
+                                      child: profile.avatarUrl.isNotEmpty
+                                          ? Image.network(
+                                              profile.avatarUrl,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) => Center(
+                                                child: Text(
+                                                  profile.fullName.isNotEmpty ? profile.fullName[0].toUpperCase() : 'S',
+                                                  style: const TextStyle(
+                                                    fontSize: 32,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: AppColors.primary,
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          : Center(
                                               child: Text(
                                                 profile.fullName.isNotEmpty ? profile.fullName[0].toUpperCase() : 'S',
                                                 style: const TextStyle(
@@ -93,32 +108,22 @@ class SellerProfileScreen extends ConsumerWidget {
                                                 ),
                                               ),
                                             ),
-                                          )
-                                        : Center(
-                                            child: Text(
-                                              profile.fullName.isNotEmpty ? profile.fullName[0].toUpperCase() : 'S',
-                                              style: const TextStyle(
-                                                fontSize: 32,
-                                                fontWeight: FontWeight.bold,
-                                                color: AppColors.primary,
-                                              ),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                Positioned(
-                                  bottom: 0,
-                                  right: 0,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: const BoxDecoration(
-                                      color: AppColors.primary,
-                                      shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.camera_alt, color: Colors.white, size: 16),
                                   ),
-                                ),
-                              ],
+                                  Positioned(
+                                    bottom: 0,
+                                    right: 0,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(6),
+                                      decoration: const BoxDecoration(
+                                        color: AppColors.primary,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.camera_alt, color: Colors.white, size: 16),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 12),
                             Row(
@@ -339,8 +344,15 @@ class SellerProfileScreen extends ConsumerWidget {
                             _buildSettingsTile(
                               icon: Icons.account_balance_wallet_outlined,
                               title: 'Ví Doanh Thu & Rút Tiền',
-                              subtitle: 'Quản lý tài khoản ngân hàng thụ hưởng',
+                              subtitle: 'Theo dõi số dư khả dụng, phong tỏa và rút tiền',
                               onTap: () => context.push('/wallet'),
+                            ),
+                            const Divider(height: 1, indent: 56),
+                            _buildSettingsTile(
+                              icon: Icons.account_balance_outlined,
+                              title: 'Danh Bạ Tài Khoản Ngân Hàng',
+                              subtitle: 'Thêm, sửa, xóa và đặt mặc định tài khoản nhận tiền',
+                              onTap: () => SavedBankAccountsSheet.show(context),
                             ),
                             const Divider(height: 1, indent: 56),
                             _buildSettingsTile(

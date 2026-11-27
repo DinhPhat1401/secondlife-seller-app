@@ -35,6 +35,45 @@ class ReturnShippingDebtScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (state.errorMessage != null &&
+                  state.errorMessage!.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.errorLight,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          state.errorMessage!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => ref
+                            .read(returnShippingDebtProvider.notifier)
+                            .refresh(),
+                        child: const Text('Thử lại'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               // Debt Summary Card
               Container(
                 padding: const EdgeInsets.all(20),
@@ -339,7 +378,7 @@ class ReturnShippingDebtScreen extends ConsumerWidget {
                 style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
               ),
               Text(
-                dateFormat.format(item.createdAt),
+                dateFormat.format(item.createdAt.toLocal()),
                 style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
               ),
             ],

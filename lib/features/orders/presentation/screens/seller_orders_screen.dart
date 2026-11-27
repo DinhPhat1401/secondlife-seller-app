@@ -12,10 +12,19 @@ import 'package:secondlife_app_seller/shared/widgets/sl_badge.dart';
 import 'package:secondlife_app_seller/shared/widgets/inspection_deadline_countdown.dart';
 import '../../domain/order_models.dart';
 import '../order_providers.dart';
+import '../widgets/digital_inspection_certificate_sheet.dart';
+import '../widgets/seller_inspection_return_fee_card.dart';
 
 class SellerOrdersScreen extends ConsumerStatefulWidget {
   final int initialMode;
-  const SellerOrdersScreen({super.key, this.initialMode = 0});
+  final String? inspectionOrderId;
+  final String? focusedOrderId;
+  const SellerOrdersScreen({
+    super.key,
+    this.initialMode = 0,
+    this.inspectionOrderId,
+    this.focusedOrderId,
+  });
 
   @override
   ConsumerState<SellerOrdersScreen> createState() => _SellerOrdersScreenState();
@@ -26,13 +35,199 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   late final TabController _tabController;
   final _searchController = TextEditingController();
   final _currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
+  final _dateTimeFormat = DateFormat('dd/MM/yyyy HH:mm');
   late int _mainModeIndex; // 0: Đơn hàng, 1: Đơn kiểm định
+  final Set<String> _busyActions = <String>{};
+  bool _openedFocusedOrder = false;
+
+  String _shortId(String id) => id.length > 8 ? id.substring(0, 8) : id;
+
+  Future<bool> _confirmAction({
+    required String title,
+    required String message,
+    required String confirmLabel,
+    Color confirmColor = AppColors.primary,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: confirmColor),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              confirmLabel,
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
+  Future<void> _runLockedAction(
+    String lockKey,
+    Future<void> Function() action,
+  ) async {
+    if (_busyActions.contains(lockKey)) return;
+    setState(() => _busyActions.add(lockKey));
+    try {
+      await action();
+    } finally {
+      if (mounted) {
+        setState(() => _busyActions.remove(lockKey));
+      }
+    }
+  }
+
+  void _showOrderDetailSheet(SellerOrderModel order) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Chi tiết đơn #${_shortId((order.orderNumber ?? '').isNotEmpty ? order.orderNumber! : order.id)}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const Divider(),
+              Text(
+                order.postTitle,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _detailRow('Trạng thái đơn', order.status.label),
+              if (order.escrowStatus != null && order.escrowStatus!.isNotEmpty)
+                _detailRow('Trạng thái bảo chứng', order.escrowStatus!),
+              _detailRow('Giá bán', _currencyFormat.format(order.itemPrice)),
+              _detailRow(
+                'Phí vận chuyển',
+                _currencyFormat.format(order.shippingFee),
+              ),
+              _detailRow(
+                'Phí sàn',
+                '-${_currencyFormat.format(order.platformFee)}',
+              ),
+              _detailRow(
+                'Thực nhận dự kiến',
+                _currencyFormat.format(order.netPayout),
+              ),
+              if (order.buyerName.isNotEmpty)
+                _detailRow('Người mua', order.buyerName),
+              if (order.deliveryAddress != null)
+                _detailRow(
+                  'Địa chỉ giao',
+                  order.deliveryAddress!.fullAddressText,
+                ),
+              if (order.createdAt != null && order.createdAt!.isNotEmpty)
+                _detailRow(
+                  'Ngày tạo',
+                  DateTime.tryParse(order.createdAt!) != null
+                      ? _dateTimeFormat.format(
+                          DateTime.parse(order.createdAt!).toLocal(),
+                        )
+                      : order.createdAt!,
+                ),
+              if (order.sellerConfirmedAt != null)
+                _detailRow(
+                  'Đã xác nhận lúc',
+                  _dateTimeFormat.format(order.sellerConfirmedAt!.toLocal()),
+                ),
+              if (order.shippingDeliveredAt != null)
+                _detailRow(
+                  'Giao thành công lúc',
+                  _dateTimeFormat.format(order.shippingDeliveredAt!.toLocal()),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 4,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 6,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   final List<({String label, OrderStatus? status})> _tabs = [
     (label: 'Tất cả', status: null),
+    (label: 'Chờ người mua thanh toán', status: OrderStatus.pendingPayment),
     (label: 'Chờ xử lý', status: OrderStatus.pending),
     (label: 'Đã xác nhận', status: OrderStatus.confirmed),
-    (label: 'Chờ Buyer (6h)', status: OrderStatus.pendingFinalPayment),
+    (label: 'Chờ trả tiền sau kiểm định', status: OrderStatus.pendingFinalPayment),
     (label: 'Đang giao', status: OrderStatus.shipping),
     (label: 'Hoàn tất', status: OrderStatus.delivered),
     (label: 'Đã hủy / Quá hạn', status: OrderStatus.cancelled),
@@ -54,6 +249,68 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             );
       }
     });
+    if (widget.inspectionOrderId == null) {
+      Future.microtask(() {
+        if (mounted) _reloadOrders();
+      });
+    }
+  }
+
+  void _reloadOrders() {
+    final orderId = widget.inspectionOrderId;
+    if (orderId != null) {
+      ref.invalidate(sellerInspectionOrderProvider(orderId));
+    } else {
+      ref
+          .read(orderListNotifierProvider.notifier)
+          .loadOrders(
+            status: _tabs[_tabController.index].status,
+            query: _searchController.text.trim(),
+          );
+    }
+  }
+
+  Widget _buildLoadError(String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _reloadOrders,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Thử lại'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInspectionOrderDetail(OrderListState state) {
+    final orderId = widget.inspectionOrderId!;
+    return ref
+        .watch(sellerInspectionOrderProvider(orderId))
+        .when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stackTrace) => _buildLoadError(
+            'Không thể tải đề xuất kiểm định: $error',
+          ),
+          data: (order) => RefreshIndicator(
+            onRefresh: () async {
+              final refreshed = ref.refresh(sellerInspectionOrderProvider(orderId).future);
+              await refreshed;
+            },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [_buildInspectionOrderCard(order, state)],
+            ),
+          ),
+        );
   }
 
   @override
@@ -137,7 +394,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                       content: Text(
                         success
                             ? 'Đã hủy đơn hàng thành công'
-                            : (ref.read(orderListNotifierProvider).errorMessage ??
+                            : (ref
+                                      .read(orderListNotifierProvider)
+                                      .errorMessage ??
                                   'Lỗi khi hủy đơn hàng'),
                       ),
                       backgroundColor: success
@@ -289,12 +548,15 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           label: Text(
                             pct == 100
                                 ? 'Buyer 100%'
-                                : (pct == 0 ? 'Seller 100%' : 'B $pct / S ${100 - pct}'),
+                                : (pct == 0
+                                      ? 'Seller 100%'
+                                      : 'B $pct / S ${100 - pct}'),
                             style: const TextStyle(fontSize: 11),
                           ),
                           selected: selected,
-                          onSelected: (_) =>
-                              setDialogState(() => counterBuyerFeePercent = pct),
+                          onSelected: (_) => setDialogState(
+                            () => counterBuyerFeePercent = pct,
+                          ),
                         );
                       }).toList(),
                     ),
@@ -340,12 +602,15 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         order.id,
                         action: action,
                         sellerConsentZin: action == 'ACCEPT' ? true : null,
-                        rejectionReason:
-                            action == 'REJECT' ? rejectionText : null,
-                        counterFeePayer:
-                            action == 'COUNTER' ? derivedFeePayer : null,
-                        counterBuyerFeePercent:
-                            action == 'COUNTER' ? counterBuyerFeePercent : null,
+                        rejectionReason: action == 'REJECT'
+                            ? rejectionText
+                            : null,
+                        counterFeePayer: action == 'COUNTER'
+                            ? derivedFeePayer
+                            : null,
+                        counterBuyerFeePercent: action == 'COUNTER'
+                            ? counterBuyerFeePercent
+                            : null,
                       );
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -353,11 +618,14 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         content: Text(
                           ok
                               ? 'Đã cập nhật phản hồi kiểm định'
-                              : (ref.read(orderListNotifierProvider).errorMessage ??
+                              : (ref
+                                        .read(orderListNotifierProvider)
+                                        .errorMessage ??
                                     'Không thể cập nhật phản hồi'),
                         ),
-                        backgroundColor:
-                            ok ? AppColors.success : AppColors.error,
+                        backgroundColor: ok
+                            ? AppColors.success
+                            : AppColors.error,
                       ),
                     );
                   }
@@ -375,182 +643,263 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   }
 
   void _showScheduleAppointmentDialog(SellerInspectionOrderModel order) {
+    final now = DateTime.now();
+    bool isSameDay(DateTime a, DateTime b) =>
+        a.year == b.year && a.month == b.month && a.day == b.day;
+    bool isShiftPassed(DateTime date, String shift) {
+      if (!isSameDay(date, DateTime.now())) return false;
+      final slot = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        shift == 'MORNING' ? 9 : 14,
+        0,
+      );
+      return !slot.isAfter(DateTime.now());
+    }
+
+    final bothPassedToday =
+        isShiftPassed(now, 'MORNING') && isShiftPassed(now, 'AFTERNOON');
+    final minDate = bothPassedToday
+        ? DateTime(now.year, now.month, now.day + 1)
+        : DateTime(now.year, now.month, now.day);
+
     DateTime selectedDate =
         order.appointmentScheduledAt?.toLocal() ??
-        DateTime.now().add(const Duration(days: 1));
-    if (selectedDate.isBefore(DateTime.now())) {
-      selectedDate = DateTime.now().add(const Duration(days: 1));
+        DateTime(now.year, now.month, now.day + 1);
+    if (selectedDate.isBefore(minDate)) {
+      selectedDate = DateTime(now.year, now.month, now.day + 1);
     }
     String selectedShift =
         (order.appointmentShift?.toUpperCase() == 'AFTERNOON')
         ? 'AFTERNOON'
         : 'MORNING';
+    if (isShiftPassed(selectedDate, selectedShift)) {
+      selectedShift = isShiftPassed(selectedDate, 'AFTERNOON')
+          ? 'MORNING'
+          : 'AFTERNOON';
+    }
     final noteCtrl = TextEditingController(text: order.appointmentNote ?? '');
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: const Text(
-            'Đặt Lịch Hẹn KTV Tại Nhà',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Chọn ngày và ca thuận tiện để Kỹ thuật viên đến kiểm định thiết bị tại địa chỉ của bạn:',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
+        builder: (ctx, setDialogState) {
+          final morningPassed = isShiftPassed(selectedDate, 'MORNING');
+          final afternoonPassed = isShiftPassed(selectedDate, 'AFTERNOON');
+          if (selectedShift == 'MORNING' && morningPassed && !afternoonPassed) {
+            selectedShift = 'AFTERNOON';
+          }
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: const Text(
+              'Đặt Lịch Hẹn KTV Tại Nhà',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Chọn ngày và ca thuận tiện để Kỹ thuật viên đến kiểm định thiết bị tại địa chỉ của bạn:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () async {
-                    final now = DateTime.now();
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: selectedDate.isBefore(now)
-                          ? now.add(const Duration(days: 1))
-                          : selectedDate,
-                      firstDate: now,
-                      lastDate: now.add(const Duration(days: 14)),
-                    );
-                    if (picked != null) {
-                      setDialogState(() => selectedDate = picked);
-                    }
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.border),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_today_outlined,
-                          size: 18,
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            DateFormat('dd/MM/yyyy').format(selectedDate),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () async {
+                      final currentNow = DateTime.now();
+                      final firstAllowed =
+                          isShiftPassed(currentNow, 'AFTERNOON')
+                          ? DateTime(
+                              currentNow.year,
+                              currentNow.month,
+                              currentNow.day + 1,
+                            )
+                          : DateTime(
+                              currentNow.year,
+                              currentNow.month,
+                              currentNow.day,
+                            );
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: selectedDate.isBefore(firstAllowed)
+                            ? firstAllowed
+                            : selectedDate,
+                        firstDate: firstAllowed,
+                        lastDate: currentNow.add(const Duration(days: 14)),
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          selectedDate = picked;
+                          if (selectedShift == 'MORNING' &&
+                              isShiftPassed(picked, 'MORNING') &&
+                              !isShiftPassed(picked, 'AFTERNOON')) {
+                            selectedShift = 'AFTERNOON';
+                          }
+                        });
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: AppColors.border),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_outlined,
+                            size: 18,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              DateFormat('dd/MM/yyyy').format(selectedDate),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
                             ),
                           ),
-                        ),
-                        const Text(
-                          'Đổi ngày',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w600,
+                          const Text(
+                            'Đổi ngày',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Chọn ca kiểm định *',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Ca sáng (08:30 - 12:00)'),
-                      selected: selectedShift == 'MORNING',
-                      onSelected: (_) =>
-                          setDialogState(() => selectedShift = 'MORNING'),
-                    ),
-                    ChoiceChip(
-                      label: const Text('Ca chiều (13:30 - 17:30)'),
-                      selected: selectedShift == 'AFTERNOON',
-                      onSelected: (_) =>
-                          setDialogState(() => selectedShift = 'AFTERNOON'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: noteCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Ghi chú cho KTV (tuỳ chọn)',
-                    hintText: 'VD: Gọi trước 30 phút, gửi xe hầm B1...',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Hủy'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-              ),
-              onPressed: () async {
-                final scheduledAt = DateTime(
-                  selectedDate.year,
-                  selectedDate.month,
-                  selectedDate.day,
-                  selectedShift == 'MORNING' ? 9 : 14,
-                  0,
-                );
-                final note = noteCtrl.text.trim();
-                Navigator.pop(ctx);
-                final ok = await ref
-                    .read(orderListNotifierProvider.notifier)
-                    .scheduleAppointment(
-                      order.id,
-                      scheduledAt: scheduledAt,
-                      shift: selectedShift,
-                      note: note.isNotEmpty ? note : null,
-                    );
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        ok
-                            ? 'Đã gửi lịch hẹn kiểm định tại nhà thành công'
-                            : (ref.read(orderListNotifierProvider).errorMessage ??
-                                  'Không thể đặt lịch hẹn'),
+                        ],
                       ),
-                      backgroundColor:
-                          ok ? AppColors.success : AppColors.error,
                     ),
-                  );
-                }
-              },
-              child: const Text(
-                'Xác nhận đặt lịch',
-                style: TextStyle(color: Colors.white),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Chọn ca kiểm định *',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text(
+                          morningPassed
+                              ? 'Ca sáng (đã qua)'
+                              : 'Ca sáng (08:30 - 12:00)',
+                        ),
+                        selected: selectedShift == 'MORNING' && !morningPassed,
+                        onSelected: morningPassed
+                            ? null
+                            : (_) => setDialogState(
+                                () => selectedShift = 'MORNING',
+                              ),
+                      ),
+                      ChoiceChip(
+                        label: Text(
+                          afternoonPassed
+                              ? 'Ca chiều (đã qua)'
+                              : 'Ca chiều (13:30 - 17:30)',
+                        ),
+                        selected:
+                            selectedShift == 'AFTERNOON' && !afternoonPassed,
+                        onSelected: afternoonPassed
+                            ? null
+                            : (_) => setDialogState(
+                                () => selectedShift = 'AFTERNOON',
+                              ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Ghi chú cho KTV (tuỳ chọn)',
+                      hintText: 'VD: Gọi trước 30 phút, gửi xe hầm B1...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Hủy'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                ),
+                onPressed: () async {
+                  final scheduledAt = DateTime(
+                    selectedDate.year,
+                    selectedDate.month,
+                    selectedDate.day,
+                    selectedShift == 'MORNING' ? 9 : 14,
+                    0,
+                  );
+                  if (!scheduledAt.isAfter(DateTime.now())) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Ca hẹn đã chọn đã qua giờ. Vui lòng chọn ca hoặc ngày khác.',
+                        ),
+                        backgroundColor: AppColors.warning,
+                      ),
+                    );
+                    return;
+                  }
+                  final note = noteCtrl.text.trim();
+                  Navigator.pop(ctx);
+                  final ok = await ref
+                      .read(orderListNotifierProvider.notifier)
+                      .scheduleAppointment(
+                        order.id,
+                        scheduledAt: scheduledAt,
+                        shift: selectedShift,
+                        note: note.isNotEmpty ? note : null,
+                      );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'Đã gửi lịch hẹn kiểm định tại nhà thành công'
+                              : (ref
+                                        .read(orderListNotifierProvider)
+                                        .errorMessage ??
+                                    'Không thể đặt lịch hẹn'),
+                        ),
+                        backgroundColor: ok
+                            ? AppColors.success
+                            : AppColors.error,
+                      ),
+                    );
+                  }
+                },
+                child: const Text(
+                  'Xác nhận đặt lịch',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     ).whenComplete(noteCtrl.dispose);
   }
@@ -558,7 +907,11 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   void _showHomeCheckInCodeSheet(SellerInspectionOrderModel order) async {
     if (order.homeCheckInExpired) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đã quá 30 phút sau giờ hẹn. Vui lòng liên hệ trung tâm để hẹn lại.')),
+        const SnackBar(
+          content: Text(
+            'Đã quá 30 phút sau giờ hẹn. Vui lòng liên hệ trung tâm để hẹn lại.',
+          ),
+        ),
       );
       return;
     }
@@ -570,7 +923,13 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
       builder: (ctx) => Consumer(
         builder: (ctx, ref, _) {
           final state = ref.watch(orderListNotifierProvider);
-          final code = state.homeCheckInCodes[order.id];
+          final cachedCode = state.homeCheckInCodes[order.id];
+          final code = (cachedCode != null && cachedCode.isNotEmpty)
+              ? cachedCode
+              : (order.homeCheckInCode != null &&
+                        order.homeCheckInCode!.isNotEmpty
+                    ? order.homeCheckInCode
+                    : null);
 
           return Padding(
             padding: const EdgeInsets.all(24),
@@ -691,7 +1050,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'KTV đã check-in lúc: ${DateFormat('HH:mm - dd/MM/yyyy').format(order.homeCheckedInAt!)}',
+                          'KTV đã check-in lúc: ${DateFormat('HH:mm - dd/MM/yyyy').format(order.homeCheckedInAt!.toLocal())}',
                           style: const TextStyle(
                             color: AppColors.success,
                             fontSize: 12,
@@ -763,7 +1122,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
             onPressed: () async {
-              if (reasonCtrl.text.trim().isEmpty) {
+              final reasonText = reasonCtrl.text.trim();
+              final noteText = noteCtrl.text.trim();
+              if (reasonText.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Vui lòng nhập lý do khiếu nại'),
@@ -777,18 +1138,19 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   .read(orderListNotifierProvider.notifier)
                   .submitInspectionAppeal(
                     order.id,
-                    reason: reasonCtrl.text.trim(),
-                    note: noteCtrl.text.trim().isNotEmpty
-                        ? noteCtrl.text.trim()
-                        : null,
+                    reason: reasonText,
+                    note: noteText.isNotEmpty ? noteText : null,
                   );
-              if (mounted && ok) {
+              if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
+                  SnackBar(
                     content: Text(
-                      'Đã gửi khiếu nại thành công. BQT sẽ xem xét trong 24h.',
+                      ok
+                          ? 'Đã gửi khiếu nại thành công. BQT sẽ xem xét trong 24h.'
+                          : (ref.read(orderListNotifierProvider).errorMessage ??
+                                'Không thể gửi khiếu nại. Vui lòng thử lại.'),
                     ),
-                    backgroundColor: AppColors.success,
+                    backgroundColor: ok ? AppColors.success : AppColors.error,
                   ),
                 );
               }
@@ -800,7 +1162,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      reasonCtrl.dispose();
+      noteCtrl.dispose();
+    });
   }
 
   @override
@@ -809,244 +1174,341 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
     final orders = state.orders;
     final inspectionOrders = state.inspectionOrders;
 
+    if (widget.focusedOrderId != null &&
+        !_openedFocusedOrder &&
+        !state.isLoading &&
+        orders.isNotEmpty) {
+      final targetId = widget.focusedOrderId!;
+      final matched = orders
+          .where((o) => o.id == targetId || o.orderNumber == targetId)
+          .firstOrNull;
+      if (matched != null) {
+        _openedFocusedOrder = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showOrderDetailSheet(matched);
+        });
+      }
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Quản Lý Bán Hàng'),
+        title: Text(
+          widget.inspectionOrderId == null
+              ? 'Quản Lý Bán Hàng'
+              : 'Đề Xuất Kiểm Định',
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Tải lại',
-            onPressed: () {
-              final selectedTab = _tabs[_tabController.index];
-              ref
-                  .read(orderListNotifierProvider.notifier)
-                  .loadOrders(status: selectedTab.status);
-            },
+            onPressed: _reloadOrders,
           ),
         ],
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(_mainModeIndex == 0 ? 148 : 50),
-          child: Column(
-            children: [
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
+        bottom: widget.inspectionOrderId != null
+            ? null
+            : PreferredSize(
+                preferredSize: Size.fromHeight(_mainModeIndex == 0 ? 148 : 50),
+                child: Column(
                   children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => setState(() => _mainModeIndex = 0),
-                        borderRadius: const BorderRadius.horizontal(
-                          left: Radius.circular(9),
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: _mainModeIndex == 0
-                                ? AppColors.primary
-                                : Colors.transparent,
-                            borderRadius: const BorderRadius.horizontal(
-                              left: Radius.circular(9),
+                    Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => setState(() => _mainModeIndex = 0),
+                              borderRadius: const BorderRadius.horizontal(
+                                left: Radius.circular(9),
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _mainModeIndex == 0
+                                      ? AppColors.primary
+                                      : Colors.transparent,
+                                  borderRadius: const BorderRadius.horizontal(
+                                    left: Radius.circular(9),
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  'Đơn Mua Bán (${orders.length})',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: _mainModeIndex == 0
+                                        ? Colors.white
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'Đơn Mua Bán (${orders.length})',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: _mainModeIndex == 0
-                                  ? Colors.white
-                                  : AppColors.textSecondary,
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => setState(() => _mainModeIndex = 1),
+                              borderRadius: const BorderRadius.horizontal(
+                                right: Radius.circular(9),
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _mainModeIndex == 1
+                                      ? AppColors.primary
+                                      : Colors.transparent,
+                                  borderRadius: const BorderRadius.horizontal(
+                                    right: Radius.circular(9),
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  'Đơn Kiểm Định (${inspectionOrders.length})',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: _mainModeIndex == 1
+                                        ? Colors.white
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_mainModeIndex == 0) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                        child: SizedBox(
+                          height: 38,
+                          child: TextField(
+                            controller: _searchController,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (val) {
+                              final selectedTab = _tabs[_tabController.index];
+                              ref
+                                  .read(orderListNotifierProvider.notifier)
+                                  .loadOrders(
+                                    status: selectedTab.status,
+                                    query: val.trim(),
+                                  );
+                            },
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Tìm theo mã đơn, sản phẩm, người mua...',
+                              hintStyle: const TextStyle(fontSize: 12),
+                              prefixIcon: const Icon(Icons.search, size: 18),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 16),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() {});
+                                        final selectedTab =
+                                            _tabs[_tabController.index];
+                                        ref
+                                            .read(
+                                              orderListNotifierProvider
+                                                  .notifier,
+                                            )
+                                            .loadOrders(
+                                              status: selectedTab.status,
+                                              query: '',
+                                            );
+                                      },
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: AppColors.surface,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 0,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: AppColors.border,
+                                ),
+                              ),
+                            ),
+                            onChanged: (_) => setState(() {}),
                           ),
                         ),
                       ),
-                    ),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => setState(() => _mainModeIndex = 1),
-                        borderRadius: const BorderRadius.horizontal(
-                          right: Radius.circular(9),
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: _mainModeIndex == 1
-                                ? AppColors.primary
-                                : Colors.transparent,
-                            borderRadius: const BorderRadius.horizontal(
-                              right: Radius.circular(9),
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'Đơn Kiểm Định (${inspectionOrders.length})',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: _mainModeIndex == 1
-                                  ? Colors.white
-                                  : AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
+                      TabBar(
+                        controller: _tabController,
+                        isScrollable: true,
+                        labelColor: AppColors.primary,
+                        unselectedLabelColor: AppColors.textSecondary,
+                        indicatorColor: AppColors.primary,
+                        indicatorWeight: 3,
+                        tabs: _tabs.map((t) => Tab(text: t.label)).toList(),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-              if (_mainModeIndex == 0) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                  child: SizedBox(
-                    height: 38,
-                    child: TextField(
-                      controller: _searchController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (val) {
-                        final selectedTab = _tabs[_tabController.index];
-                        ref
-                            .read(orderListNotifierProvider.notifier)
-                            .loadOrders(
-                              status: selectedTab.status,
-                              query: val.trim(),
-                            );
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'Tìm theo mã đơn, sản phẩm, người mua...',
-                        hintStyle: const TextStyle(fontSize: 12),
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 16),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() {});
-                                  final selectedTab =
-                                      _tabs[_tabController.index];
-                                  ref
-                                      .read(orderListNotifierProvider.notifier)
-                                      .loadOrders(
-                                        status: selectedTab.status,
-                                        query: '',
-                                      );
-                                },
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: AppColors.surface,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 0,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                ),
-                TabBar(
-                  controller: _tabController,
-                  isScrollable: true,
-                  labelColor: AppColors.primary,
-                  unselectedLabelColor: AppColors.textSecondary,
-                  indicatorColor: AppColors.primary,
-                  indicatorWeight: 3,
-                  tabs: _tabs.map((t) => Tab(text: t.label)).toList(),
-                ),
-              ],
-            ],
-          ),
-        ),
       ),
-      body: _mainModeIndex == 0
+      body: widget.inspectionOrderId != null
+          ? _buildInspectionOrderDetail(state)
+          : _mainModeIndex == 0
           ? (state.isLoading && orders.isEmpty
                 ? const Center(child: CircularProgressIndicator())
-                : orders.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: const BoxDecoration(
-                            color: AppColors.divider,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.inbox_outlined,
-                            size: 48,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Không có đơn hàng nào trong mục này',
-                          style: TextStyle(color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
+                : state.errorMessage != null && orders.isEmpty
+                ? _buildLoadError(
+                    'Không thể tải đơn mua bán. Vui lòng thử lại.',
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: orders.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final order = orders[index];
-                      return _buildOrderCard(order);
+                : RefreshIndicator(
+                    onRefresh: () async {
+                      await ref
+                          .read(orderListNotifierProvider.notifier)
+                          .loadOrders(
+                            status: _tabs[_tabController.index].status,
+                            query: _searchController.text.trim(),
+                          );
                     },
+                    child: orders.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              const SizedBox(height: 100),
+                              Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(16),
+                                      decoration: const BoxDecoration(
+                                        color: AppColors.divider,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.inbox_outlined,
+                                        size: 48,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    const Text(
+                                      'Không có đơn hàng nào trong mục này',
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.all(16),
+                            itemCount: orders.length,
+                            separatorBuilder: (context, index) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final order = orders[index];
+                              return _buildOrderCard(order);
+                            },
+                          ),
                   ))
           : (state.isLoading && inspectionOrders.isEmpty
                 ? const Center(child: CircularProgressIndicator())
-                : inspectionOrders.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: const BoxDecoration(
-                            color: AppColors.divider,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.verified_outlined,
-                            size: 48,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Chưa có đơn kiểm định nào',
-                          style: TextStyle(color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
+                : state.inspectionErrorMessage != null &&
+                      inspectionOrders.isEmpty
+                ? _buildLoadError(
+                    'Không thể tải đơn kiểm định. Vui lòng thử lại.',
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: inspectionOrders.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final order = inspectionOrders[index];
-                      return _buildInspectionOrderCard(order, state);
+                : RefreshIndicator(
+                    onRefresh: () async {
+                      await ref
+                          .read(orderListNotifierProvider.notifier)
+                          .loadOrders(
+                            status: _tabs[_tabController.index].status,
+                            query: _searchController.text.trim(),
+                          );
                     },
+                    child: inspectionOrders.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              const SizedBox(height: 100),
+                              Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(16),
+                                      decoration: const BoxDecoration(
+                                        color: AppColors.divider,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.verified_outlined,
+                                        size: 48,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    const Text(
+                                      'Chưa có đơn kiểm định nào',
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.all(16),
+                            itemCount: inspectionOrders.length,
+                            separatorBuilder: (context, index) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final order = inspectionOrders[index];
+                              return _buildInspectionOrderCard(order, state);
+                            },
+                          ),
                   )),
     );
   }
 
   Widget _buildOrderCard(SellerOrderModel order) {
+    final state = ref.watch(orderListNotifierProvider);
+    final loadedShipments = state.orderShipmentsByOrder[order.id] ?? const [];
+    final activeOutboundShipment = loadedShipments
+        .where((s) => !s.isReturnLeg && !s.isInterruptedOrRebookable)
+        .lastOrNull;
+    final rebookableShipment = activeOutboundShipment == null
+        ? loadedShipments
+              .where((s) => !s.isReturnLeg && s.isInterruptedOrRebookable)
+              .lastOrNull
+        : null;
+    final returnShipment = loadedShipments
+        .where((s) => s.isReturnLeg && !s.isInterruptedOrRebookable)
+        .lastOrNull;
+    final trackableShipmentId = returnShipment?.shipmentId ??
+        order.orderReturn?.shipmentId ??
+        activeOutboundShipment?.shipmentId ??
+        order.shipmentId;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1065,8 +1527,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header: Code & Status
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 'Đơn #${order.orderNumber ?? (order.id.length > 8 ? order.id.substring(0, 8) : order.id)}',
@@ -1076,7 +1540,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                 ),
               ),
               if (order.hasActiveDispute)
-                const Flexible(child: Text('Đang khiếu nại', textAlign: TextAlign.end))
+                const Text('Đang khiếu nại')
               else
                 _buildStatusBadge(order.status),
             ],
@@ -1301,6 +1765,192 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             ),
           ],
 
+          if (order.canSellerConfirm && order.confirmationDeadline != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.timer_outlined,
+                    size: 18,
+                    color: Color(0xFF1D4ED8),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Người mua đã thanh toán vào Ví Escrow. Vui lòng xác nhận đơn trước hạn 24h để tránh bị hủy tự động:',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF1E3A8A),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        InspectionDeadlineCountdown(
+                          key: ValueKey('${order.id}-seller-confirm-sla'),
+                          deadline: order.confirmationDeadline!,
+                          onExpired: () => ref
+                              .read(orderListNotifierProvider.notifier)
+                              .loadOrders(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (order.isAtCenterInspection &&
+              order.sellerConfirmedAt != null &&
+              activeOutboundShipment == null &&
+              order.status != OrderStatus.delivered &&
+              order.status != OrderStatus.cancelled) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0FDFA),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF99F6E4)),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warehouse_outlined,
+                    size: 18,
+                    color: Color(0xFF0F766E),
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Đơn kiểm định tại Trung tâm (Hub): Chặng giao tới Người mua do Trung tâm Kiểm định đóng gói & tạo mã vận đơn Lalamove.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF115E59),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (activeOutboundShipment != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFED7AA)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.local_shipping_outlined,
+                        size: 16,
+                        color: Color(0xFFEA580C),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Mã vận đơn Lalamove: #${activeOutboundShipment.trackingNumber.isNotEmpty ? activeOutboundShipment.trackingNumber : activeOutboundShipment.shipmentId.substring(0, 8)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF9A3412),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () {
+                          final code =
+                              activeOutboundShipment.trackingNumber.isNotEmpty
+                              ? activeOutboundShipment.trackingNumber
+                              : activeOutboundShipment.shipmentId;
+                          Clipboard.setData(ClipboardData(text: code));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Đã sao chép mã vận đơn'),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.copy_rounded,
+                            size: 14,
+                            color: Color(0xFF9A3412),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${activeOutboundShipment.legLabel}${activeOutboundShipment.statusDescription.isNotEmpty ? " • ${activeOutboundShipment.statusDescription}" : ""}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF7C2D12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (rebookableShipment != null &&
+              order.canSellerDispatchDirect) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.errorLight,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: AppColors.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Chuyến Lalamove trước đó đã bị hủy/hết hạn${rebookableShipment.lastError != null && rebookableShipment.lastError!.isNotEmpty ? " (${rebookableShipment.lastError})" : ""}. Vui lòng bấm "Tạo Lại Vận Đơn" để điều phối tài xế mới.',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.error,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           if (order.orderReturn != null) ...[
             const SizedBox(height: 12),
             Container(
@@ -1366,8 +2016,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   },
                 ),
               ],
-              if (order.status == OrderStatus.pending ||
-                  order.status == OrderStatus.confirmed)
+              if ((order.status == OrderStatus.pending ||
+                      order.status == OrderStatus.confirmed) &&
+                  activeOutboundShipment == null)
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.error,
@@ -1402,73 +2053,45 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                       color: Colors.white,
                     ),
                   ),
-                  onPressed: () async {
-                    final ok = await ref
-                        .read(orderListNotifierProvider.notifier)
-                        .confirmOrder(order.id);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            ok
-                                ? 'Đã xác nhận đơn hàng'
-                                : (ref.read(orderListNotifierProvider).errorMessage ??
-                                      'Không thể xác nhận đơn hàng'),
-                          ),
-                          backgroundColor:
-                              ok ? AppColors.success : AppColors.error,
-                        ),
-                      );
-                    }
-                  },
+                  onPressed: _busyActions.contains('confirm:${order.id}')
+                      ? null
+                      : () async {
+                          final confirmed = await _confirmAction(
+                            title: 'Xác nhận đơn hàng?',
+                            message:
+                                'Sau khi xác nhận, bạn cam kết chuẩn bị hàng và bàn giao đúng hạn cho đơn vị vận chuyển.',
+                            confirmLabel: 'Xác nhận',
+                          );
+                          if (!confirmed) return;
+                          await _runLockedAction('confirm:${order.id}', () async {
+                            final ok = await ref
+                                .read(orderListNotifierProvider.notifier)
+                                .confirmOrder(order.id);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? 'Đã xác nhận đơn hàng! Tiếp theo hãy đóng gói và tạo mã vận đơn Lalamove.'
+                                        : (ref
+                                                  .read(orderListNotifierProvider)
+                                                  .errorMessage ??
+                                              'Không thể xác nhận đơn hàng'),
+                                  ),
+                                  backgroundColor: ok
+                                      ? AppColors.success
+                                      : AppColors.error,
+                                ),
+                              );
+                            }
+                          });
+                        },
                 ),
-              if (order.canMarkReadyForPickup)
+              if (order.canSellerDispatchDirect &&
+                  activeOutboundShipment == null)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0D9488),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                  ),
-                  icon: const Icon(
-                    Icons.inventory_2_outlined,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                  label: const Text(
-                    'Sẵn Sàng Giao',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  onPressed: () async {
-                    final ok = await ref
-                        .read(orderListNotifierProvider.notifier)
-                        .readyForPickup(order.id);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            ok
-                                ? 'Đã báo sẵn sàng lấy hàng cho đơn vị vận chuyển'
-                                : (ref.read(orderListNotifierProvider).errorMessage ??
-                                      'Không thể cập nhật trạng thái sẵn sàng giao'),
-                          ),
-                          backgroundColor:
-                              ok ? AppColors.success : AppColors.error,
-                        ),
-                      );
-                    }
-                  },
-                ),
-              if (order.status == OrderStatus.confirmed &&
-                  order.sellerReadyAt != null)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 8,
@@ -1479,31 +2102,65 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     color: Colors.white,
                     size: 16,
                   ),
-                  label: const Text(
-                    'Bàn Giao Shipper',
-                    style: TextStyle(
+                  label: Text(
+                    rebookableShipment != null
+                        ? 'Tạo Lại Vận Đơn'
+                        : (order.sellerReadyAt == null
+                              ? 'Đã Gói Hàng • Tạo Vận Đơn'
+                              : 'Tạo Vận Đơn Lalamove'),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
                   ),
-                  onPressed: () async {
-                    final success = await ref
-                        .read(orderListNotifierProvider.notifier)
-                        .markAsShipped(order.id);
-                    if (mounted && success) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Đã cập nhật trạng thái giao cho shipper',
-                          ),
-                          backgroundColor: AppColors.success,
-                        ),
-                      );
-                    }
-                  },
+                  onPressed: _busyActions.contains('dispatch:${order.id}')
+                      ? null
+                      : () async {
+                          final confirmed = await _confirmAction(
+                            title: 'Đặt tài xế Lalamove ngay?',
+                            message:
+                                'Hệ thống sẽ xác nhận đã đóng gói và gọi tài xế Lalamove đến lấy hàng tại địa chỉ lấy hàng đã cấu hình.',
+                            confirmLabel: 'Tạo vận đơn',
+                            confirmColor: const Color(0xFF0D9488),
+                          );
+                          if (!confirmed) return;
+                          await _runLockedAction('dispatch:${order.id}', () async {
+                            final shipment = await ref
+                                .read(orderListNotifierProvider.notifier)
+                                .readyForPickupAndCreateShipment(order);
+                            if (!mounted) return;
+                            if (shipment != null) {
+                              final code = shipment.trackingNumber.isNotEmpty
+                                  ? '#${shipment.trackingNumber}'
+                                  : '';
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    code.isNotEmpty
+                                        ? 'Đã tạo vận đơn Lalamove $code thành công!'
+                                        : 'Đã gửi yêu cầu tạo vận đơn Lalamove thành công!',
+                                  ),
+                                  backgroundColor: AppColors.success,
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ref.read(orderListNotifierProvider).errorMessage ??
+                                        'Không thể tạo vận đơn Lalamove. Vui lòng thử lại.',
+                                  ),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
+                            }
+                          });
+                        },
                 ),
-              if (order.status == OrderStatus.shipping ||
+              if (activeOutboundShipment != null ||
+                  returnShipment != null ||
+                  order.status == OrderStatus.shipping ||
                   order.status == OrderStatus.delivered)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -1518,16 +2175,18 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     color: Colors.white,
                     size: 16,
                   ),
-                  label: const Text(
-                    'Theo Dõi Vận Đơn',
-                    style: TextStyle(
+                  label: Text(
+                    returnShipment != null
+                        ? 'Theo Dõi Đơn Hoàn'
+                        : 'Theo Dõi Vận Đơn',
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
                   ),
                   onPressed: () {
-                    final shipmentId = order.shipmentId ?? order.id;
+                    final shipmentId = trackableShipmentId ?? order.id;
                     context.push('/shipments/$shipmentId/tracking');
                   },
                 ),
@@ -1553,10 +2212,12 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
 
   Widget _buildStatusBadge(OrderStatus status) {
     switch (status) {
+      case OrderStatus.pendingPayment:
+        return SlBadge.warning(status.label);
       case OrderStatus.pending:
         return SlBadge.warning('Chờ xác nhận');
       case OrderStatus.pendingFinalPayment:
-        return SlBadge.warning('Chờ Buyer TT (6h)');
+        return SlBadge.warning(status.label);
       case OrderStatus.confirmed:
         return SlBadge.info('Đã xác nhận');
       case OrderStatus.shipping:
@@ -1564,7 +2225,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
       case OrderStatus.delivered:
         return SlBadge.success('Đã giao thành công');
       case OrderStatus.expired:
-        return SlBadge.error('Quá hạn 6h');
+        return SlBadge.error('Hết hạn thanh toán');
       case OrderStatus.cancelled:
         return SlBadge.error('Đã hủy');
       default:
@@ -1606,6 +2267,22 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
     OrderListState state,
   ) {
     final shipments = state.inspectionShipmentsByOrder[order.id] ?? const [];
+    final hubInboundShipment = shipments
+        .where(
+          (s) =>
+              s.leg?.toUpperCase() == 'SELLER_TO_CENTER' &&
+              !s.isInterruptedOrRebookable,
+        )
+        .lastOrNull;
+    final rebookableHubShipment = hubInboundShipment == null
+        ? shipments
+              .where(
+                (s) =>
+                    s.leg?.toUpperCase() == 'SELLER_TO_CENTER' &&
+                    s.isInterruptedOrRebookable,
+              )
+              .lastOrNull
+        : null;
     ShipmentTrackingModel? returnShipment;
     try {
       returnShipment = shipments.firstWhere((s) => s.leg == 'CENTER_TO_SELLER');
@@ -1656,7 +2333,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           color: const Color(0xFFECFEFF),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: const Color(0xFF0E7490).withValues(alpha: 0.4),
+                            color: const Color(
+                              0xFF0E7490,
+                            ).withValues(alpha: 0.4),
                           ),
                         ),
                         child: const Text(
@@ -1998,6 +2677,68 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             ),
           ],
 
+          // Leg 1 Shipment Card (SELLER_TO_CENTER)
+          if (hubInboundShipment != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.local_shipping_outlined,
+                            size: 16,
+                            color: Color(0xFF1D4ED8),
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Chặng 1: Gửi Trung Tâm Kiểm Định',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: Color(0xFF1E3A8A),
+                            ),
+                          ),
+                        ],
+                      ),
+                      InkWell(
+                        onTap: () => context.push(
+                          '/shipments/${hubInboundShipment.shipmentId}/tracking',
+                        ),
+                        child: const Text(
+                          'Theo dõi >',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1D4ED8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Mã Lalamove: #${hubInboundShipment.orderCode ?? hubInboundShipment.trackingNumber}${hubInboundShipment.statusDescription.isNotEmpty ? " (${hubInboundShipment.statusDescription})" : ""}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF1E3A8A),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           // Return Shipment Card (CENTER_TO_SELLER)
           if (returnShipment != null) ...[
             const SizedBox(height: 12),
@@ -2072,6 +2813,43 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             ),
           ],
 
+          SellerInspectionReturnFeeCard(
+            order: order,
+            hasReturnShipment: returnShipment != null,
+          ),
+
+          if (order.conditionScore != null ||
+              order.status.toUpperCase() == 'PASSED' ||
+              order.status.toUpperCase() == 'FAILED' ||
+              order.status.toUpperCase() == 'COMPLETED' ||
+              order.status.toUpperCase() == 'FINAL_PAYMENT_PAID' ||
+              order.status.toUpperCase() == 'PAID_PENDING_DELIVERY' ||
+              order.status.toUpperCase() == 'DELIVERING_TO_BUYER' ||
+              (order.tamperSealId != null &&
+                  order.tamperSealId!.isNotEmpty)) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: const Color(0xFF0D9488),
+                  side: const BorderSide(color: Color(0xFF0D9488)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                icon: const Icon(Icons.verified_outlined, size: 16),
+                label: const Text(
+                  'Chứng Nhận Kiểm Định Số',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                onPressed: () =>
+                    DigitalInspectionCertificateSheet.show(context, order),
+              ),
+            ),
+          ],
+
           // AT_HOME Appointment Status / Counter / Rejection Banners
           if (order.isAtHome && order.appointmentScheduledAt != null) ...[
             const SizedBox(height: 12),
@@ -2080,7 +2858,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
               decoration: BoxDecoration(
                 color: AppColors.infoLight,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.info.withValues(alpha: 0.4)),
+                border: Border.all(
+                  color: AppColors.info.withValues(alpha: 0.4),
+                ),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2190,11 +2970,14 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                                 content: Text(
                                   ok
                                       ? 'Đã đồng ý lịch hẹn mới'
-                                      : (ref.read(orderListNotifierProvider).errorMessage ??
+                                      : (ref
+                                                .read(orderListNotifierProvider)
+                                                .errorMessage ??
                                             'Không thể chấp nhận lịch mới'),
                                 ),
-                                backgroundColor:
-                                    ok ? AppColors.success : AppColors.error,
+                                backgroundColor: ok
+                                    ? AppColors.success
+                                    : AppColors.error,
                               ),
                             );
                           }
@@ -2258,41 +3041,50 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
 
           // Action Buttons
           const SizedBox(height: 14),
+          if (order.canSellerRespond) ...[
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 48),
+                ),
+                onPressed: () => _showRespondInspectionDialog(order, 'ACCEPT'),
+                child: const Text('Đồng Ý Kiểm Định',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      side: const BorderSide(color: AppColors.error),
+                      minimumSize: const Size(0, 44),
+                    ),
+                    onPressed: () => _showRespondInspectionDialog(order, 'REJECT'),
+                    child: const Text('Từ Chối', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                    onPressed: () => _showRespondInspectionDialog(order, 'COUNTER'),
+                    child: const Text('Đổi Chia Phí', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+              ],
+            ),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
             alignment: WrapAlignment.end,
             children: [
-              if (order.canSellerRespond) ...[
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: const BorderSide(color: AppColors.error),
-                  ),
-                  onPressed: () =>
-                      _showRespondInspectionDialog(order, 'REJECT'),
-                  child: const Text('Từ Chối', style: TextStyle(fontSize: 12)),
-                ),
-                OutlinedButton(
-                  onPressed: () =>
-                      _showRespondInspectionDialog(order, 'COUNTER'),
-                  child: const Text(
-                    'Đổi Chia Phí',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                  ),
-                  onPressed: () =>
-                      _showRespondInspectionDialog(order, 'ACCEPT'),
-                  child: const Text(
-                    'Đồng Ý Kiểm Định',
-                    style: TextStyle(fontSize: 12, color: Colors.white),
-                  ),
-                ),
-              ],
               if (order.isSellerFeePaymentPending) ...[
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -2324,11 +3116,68 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           content: Text(
                             ok
                                 ? 'Đã nộp phí kiểm định thành công'
-                                : (ref.read(orderListNotifierProvider).errorMessage ??
+                                : (ref
+                                          .read(orderListNotifierProvider)
+                                          .errorMessage ??
                                       'Nộp phí kiểm định thất bại'),
                           ),
-                          backgroundColor:
-                              ok ? AppColors.success : AppColors.error,
+                          backgroundColor: ok
+                              ? AppColors.success
+                              : AppColors.error,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ],
+              if (order.canCreateHubInboundShipment &&
+                  hubInboundShipment == null) ...[
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0D9488),
+                  ),
+                  icon: const Icon(
+                    Icons.local_shipping_outlined,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  label: Text(
+                    rebookableHubShipment != null
+                        ? 'Tạo Lại Vận Đơn Gửi Hub'
+                        : 'Đã Gói Hàng • Tạo Vận Đơn Gửi Hub',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  onPressed: () async {
+                    final shipment = await ref
+                        .read(orderListNotifierProvider.notifier)
+                        .createHubInboundShipment(order.id);
+                    if (!mounted) return;
+                    if (shipment != null) {
+                      final code = shipment.trackingNumber.isNotEmpty
+                          ? '#${shipment.trackingNumber}'
+                          : '';
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            code.isNotEmpty
+                                ? 'Đã tạo vận đơn gửi Hub Lalamove $code thành công!'
+                                : 'Đã tạo vận đơn gửi Trung tâm Kiểm định thành công!',
+                          ),
+                          backgroundColor: AppColors.success,
+                        ),
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ref.read(orderListNotifierProvider).errorMessage ??
+                                'Không thể tạo vận đơn gửi Trung tâm Kiểm định.',
+                          ),
+                          backgroundColor: AppColors.error,
                         ),
                       );
                     }
@@ -2406,8 +3255,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                                   ? 'Đã xác nhận chấp nhận kết quả kiểm định'
                                   : 'Không thể cập nhật trạng thái',
                             ),
-                            backgroundColor:
-                                ok ? AppColors.success : AppColors.error,
+                            backgroundColor: ok
+                                ? AppColors.success
+                                : AppColors.error,
                           ),
                         );
                       }

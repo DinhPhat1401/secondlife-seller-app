@@ -14,9 +14,10 @@ class SellerNegotiationsScreen extends ConsumerStatefulWidget {
 }
 
 class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScreen> {
-  String _activeFilter = 'ALL'; // ALL, PENDING, ACCEPTED, REJECTED
+  String _activeFilter = 'ALL'; // ALL, PENDING, ACCEPTED, COMPLETED, REJECTED, CANCELLED, EXPIRED
 
   final NumberFormat _currencyFormatter = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
+  final DateFormat _dateFormatter = DateFormat('dd/MM/yyyy HH:mm');
 
   @override
   Widget build(BuildContext context) {
@@ -54,21 +55,28 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
       return const Center(child: CircularProgressIndicator(color: AppColors.primary));
     }
 
-    if (state.errorMessage != null) {
+    if (state.errorMessage != null && state.negotiations.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, size: 48, color: AppColors.error),
-            const SizedBox(height: 12),
-            Text('Lỗi: ${state.errorMessage}', style: const TextStyle(color: AppColors.textSecondary)),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: () =>
-                  ref.read(sellerNegotiationsNotifierProvider.notifier).fetchNegotiations(),
-              child: const Text('Thử lại'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+              const SizedBox(height: 12),
+              Text(
+                'Lỗi: ${state.errorMessage}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () =>
+                    ref.read(sellerNegotiationsNotifierProvider.notifier).fetchNegotiations(),
+                child: const Text('Thử lại'),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -103,7 +111,7 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
         itemCount: filtered.length,
         separatorBuilder: (context, index) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
-          return _buildNegotiationCard(filtered[index]);
+          return _buildNegotiationCard(filtered[index], state);
         },
       ),
     );
@@ -114,7 +122,10 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
       {'label': 'Tất cả', 'value': 'ALL'},
       {'label': 'Chờ phản hồi', 'value': 'PENDING'},
       {'label': 'Đã đồng ý', 'value': 'ACCEPTED'},
+      {'label': 'Hoàn tất', 'value': 'COMPLETED'},
       {'label': 'Đã từ chối', 'value': 'REJECTED'},
+      {'label': 'Đã hủy', 'value': 'CANCELLED'},
+      {'label': 'Hết hạn', 'value': 'EXPIRED'},
     ];
 
     return Container(
@@ -147,7 +158,12 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
     );
   }
 
-  Widget _buildNegotiationCard(NegotiationModel n) {
+  Widget _buildNegotiationCard(NegotiationModel n, NegotiationsState state) {
+    final isMutating = state.mutatingIds.contains(n.id);
+    final expiredAtLocal = n.expiredAt != null
+        ? DateTime.tryParse(n.expiredAt!)?.toLocal()
+        : null;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -196,70 +212,99 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
                       children: [
                         const Icon(Icons.person_outline, size: 14, color: AppColors.textSecondary),
                         const SizedBox(width: 4),
-                        Text(
-                          n.buyerName,
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        Expanded(
+                          child: Text(
+                            n.buyerName.isNotEmpty ? n.buyerName : 'Người mua',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          ),
                         ),
                       ],
                     ),
+                    if (expiredAtLocal != null) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          const Icon(Icons.schedule_outlined, size: 13, color: AppColors.textMuted),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              'Hết hạn: ${_dateFormatter.format(expiredAtLocal)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               _buildStatusBadge(n.status),
             ],
           ),
           const Divider(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              if (n.originalPrice != null)
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                if (n.originalPrice != null)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Giá niêm yết:', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                      Text(
+                        _currencyFormatter.format(n.originalPrice),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          decoration: TextDecoration.lineThrough,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Giá niêm yết:', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                    Text(
-                      _currencyFormatter.format(n.originalPrice),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        decoration: TextDecoration.lineThrough,
-                        color: AppColors.textMuted,
-                      ),
+                    const Text('Giá đề xuất mặc cả:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary)),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          _currencyFormatter.format(n.offeredPrice),
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        if (n.discountPercentage != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.errorLight,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '-${n.discountPercentage!.toStringAsFixed(0)}%',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.error),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Giá đề xuất mặc cả:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary)),
-                  Row(
-                    children: [
-                      Text(
-                        _currencyFormatter.format(n.offeredPrice),
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      if (n.discountPercentage != null) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.errorLight,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '-${n.discountPercentage!.toStringAsFixed(0)}%',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.error),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
           if (n.isPending) ...[
             const SizedBox(height: 16),
@@ -273,7 +318,7 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       padding: const EdgeInsets.symmetric(vertical: 10),
                     ),
-                    onPressed: () => _handleReject(n.id),
+                    onPressed: isMutating ? null : () => _handleReject(n.id),
                     child: const Text('Từ chối', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
@@ -286,8 +331,17 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       padding: const EdgeInsets.symmetric(vertical: 10),
                     ),
-                    onPressed: () => _handleAccept(n.id),
-                    child: const Text('Đồng ý bán', style: TextStyle(fontWeight: FontWeight.bold)),
+                    onPressed: isMutating ? null : () => _handleAccept(n.id),
+                    child: isMutating
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Đồng ý bán', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
               ],
@@ -334,6 +388,8 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
         return SlBadge.warning('Chờ phản hồi');
       case 'ACCEPTED':
         return SlBadge.success('Đã đồng ý');
+      case 'COMPLETED':
+        return SlBadge.success('Hoàn tất');
       case 'REJECTED':
         return SlBadge.error('Đã từ chối');
       case 'CANCELLED':
@@ -370,8 +426,12 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
             const SnackBar(content: Text('Đã chấp thuận thương lượng thành công!'), backgroundColor: AppColors.success),
           );
         } else {
+          final err = ref.read(sellerNegotiationsNotifierProvider).actionErrorMessage;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Không thể chấp thuận thương lượng'), backgroundColor: AppColors.error),
+            SnackBar(
+              content: Text(err ?? 'Không thể chấp thuận thương lượng'),
+              backgroundColor: AppColors.error,
+            ),
           );
         }
       }
@@ -403,8 +463,12 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
             const SnackBar(content: Text('Đã từ chối đề xuất thương lượng'), backgroundColor: AppColors.textSecondary),
           );
         } else {
+          final err = ref.read(sellerNegotiationsNotifierProvider).actionErrorMessage;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Có lỗi xảy ra khi từ chối thương lượng'), backgroundColor: AppColors.error),
+            SnackBar(
+              content: Text(err ?? 'Có lỗi xảy ra khi từ chối thương lượng'),
+              backgroundColor: AppColors.error,
+            ),
           );
         }
       }

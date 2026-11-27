@@ -28,7 +28,8 @@ class InspectionSealLogModel {
       id: json['id']?.toString() ?? '',
       stage: (json['stage'] ?? json['scanStage'] ?? 'CENTER_RECEIVE').toString(),
       scannedAt: json['scannedAt'] != null
-          ? DateTime.tryParse(json['scannedAt'].toString()) ?? DateTime.now()
+          ? (DateTime.tryParse(json['scannedAt'].toString())?.toLocal() ??
+                DateTime.now())
           : DateTime.now(),
       scannedByName: json['scannedByName']?.toString(),
       notes: (json['notes'] ?? json['note'])?.toString(),
@@ -114,7 +115,8 @@ class TamperSealModel {
       centerName: center?.toString() ?? '',
       inspectorName: inspector?.toString() ?? '',
       inspectionDate: inspDateRaw != null
-          ? DateTime.tryParse(inspDateRaw.toString()) ?? DateTime.now()
+          ? (DateTime.tryParse(inspDateRaw.toString())?.toLocal() ??
+                DateTime.now())
           : DateTime.now(),
       sealCondition: json['sealCondition']?.toString() ?? json['currentSealStatus']?.toString() ?? 'INTACT',
       notes: (json['notes'] ?? json['note'] ?? json['reportSummary'])?.toString(),

@@ -54,6 +54,7 @@ class RouterNotifier extends ChangeNotifier {
     final isUnauthorized = state.matchedLocation == '/unauthorized';
     final isSellerSetupRoute =
         state.matchedLocation == '/seller-onboarding' ||
+        state.matchedLocation == '/seller/onboarding' ||
         state.matchedLocation == '/seller-address';
     final isEmailVerificationRoute = state.matchedLocation == '/verify-email';
     final isAuthRoute =
@@ -172,12 +173,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/',
+        redirect: (_, _) => '/dashboard',
+      ),
+      GoRoute(
         path: '/dashboard',
         builder: (context, state) {
           final tabStr = state.uri.queryParameters['tab'];
           final tab = int.tryParse(tabStr ?? '') ?? 0;
           return MainShellScreen(initialTab: tab);
         },
+      ),
+      GoRoute(
+        path: '/seller/dashboard',
+        builder: (context, state) => const MainShellScreen(initialTab: 0),
       ),
       GoRoute(
         path: '/create-listing',
@@ -189,7 +198,24 @@ final routerProvider = Provider<GoRouter>((ref) {
             EditListingDraftScreen(postId: state.pathParameters['productId']!),
       ),
       GoRoute(
+        path: '/seller/posts/:productId/edit',
+        builder: (context, state) =>
+            EditListingDraftScreen(postId: state.pathParameters['productId']!),
+      ),
+      GoRoute(
+        path: '/seller/posts/:postId',
+        builder: (context, state) => const MainShellScreen(initialTab: 1),
+      ),
+      GoRoute(
+        path: '/posts/:postId',
+        builder: (context, state) => const MainShellScreen(initialTab: 1),
+      ),
+      GoRoute(
         path: '/seller-onboarding',
+        builder: (context, state) => const SellerOnboardingWizardScreen(),
+      ),
+      GoRoute(
+        path: '/seller/onboarding',
         builder: (context, state) => const SellerOnboardingWizardScreen(),
       ),
       GoRoute(
@@ -212,6 +238,35 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const CreditLedgerScreen(),
       ),
       GoRoute(
+        path: '/orders/inspection/:orderId',
+        builder: (context, state) => SellerOrdersScreen(
+          initialMode: 1,
+          inspectionOrderId: state.pathParameters['orderId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/seller/inspections/:orderId',
+        builder: (context, state) => SellerOrdersScreen(
+          initialMode: 1,
+          inspectionOrderId: state.pathParameters['orderId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/seller/inspections/:orderId/decision',
+        builder: (context, state) => SellerOrdersScreen(
+          initialMode: 1,
+          inspectionOrderId: state.pathParameters['orderId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/seller/orders/:orderId',
+        builder: (context, state) => const SellerOrdersScreen(initialMode: 0),
+      ),
+      GoRoute(
+        path: '/orders/:orderId',
+        builder: (context, state) => const SellerOrdersScreen(initialMode: 0),
+      ),
+      GoRoute(
         path: '/orders',
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
@@ -231,6 +286,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SellerNegotiationsScreen(),
       ),
       GoRoute(
+        path: '/seller/negotiations',
+        builder: (context, state) => const SellerNegotiationsScreen(),
+      ),
+      GoRoute(
         path: '/chats',
         builder: (context, state) => const ChatInboxScreen(),
       ),
@@ -247,6 +306,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SellerWalletScreen(),
       ),
       GoRoute(
+        path: '/wallet/withdrawals/:id',
+        builder: (context, state) => const SellerWalletScreen(),
+      ),
+      GoRoute(
         path: '/notifications',
         builder: (context, state) => const NotificationCenterScreen(),
       ),
@@ -255,11 +318,27 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SellerProfileScreen(),
       ),
       GoRoute(
+        path: '/profile/security',
+        builder: (context, state) => const SellerProfileScreen(),
+      ),
+      GoRoute(
         path: '/reputation',
         builder: (context, state) => const SellerReputationScreen(),
       ),
       GoRoute(
         path: '/disputes',
+        builder: (context, state) => const SellerDisputesScreen(),
+      ),
+      GoRoute(
+        path: '/seller/disputes',
+        builder: (context, state) => const SellerDisputesScreen(),
+      ),
+      GoRoute(
+        path: '/reports',
+        builder: (context, state) => const SellerDisputesScreen(),
+      ),
+      GoRoute(
+        path: '/reports/:reportId',
         builder: (context, state) => const SellerDisputesScreen(),
       ),
       GoRoute(

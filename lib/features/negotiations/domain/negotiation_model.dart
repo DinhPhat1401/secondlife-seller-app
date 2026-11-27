@@ -44,6 +44,12 @@ class NegotiationModel {
     return null;
   }
 
+  static double? _parseNullableDouble(dynamic value) {
+    if (value == null) return null;
+    if (value is num) return value.toDouble();
+    return double.tryParse(value.toString());
+  }
+
   factory NegotiationModel.fromJson(Map<String, dynamic> json) {
     return NegotiationModel(
       id: json['id']?.toString() ?? '',
@@ -55,8 +61,8 @@ class NegotiationModel {
           json['buyer']?['name']?.toString() ??
           '',
       sellerId: json['sellerId']?.toString(),
-      offeredPrice: (json['offeredPrice'] as num?)?.toDouble() ?? 0.0,
-      originalPrice: (json['originalPrice'] ?? json['postPrice'] as num?)?.toDouble(),
+      offeredPrice: _parseNullableDouble(json['offeredPrice']) ?? 0.0,
+      originalPrice: _parseNullableDouble(json['originalPrice'] ?? json['postPrice']),
       status: json['status']?.toString().toUpperCase() ?? 'PENDING',
       createdAt: json['createdAt']?.toString(),
       expiredAt: json['expiredAt']?.toString(),
