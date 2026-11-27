@@ -46,6 +46,7 @@ class AuthRepository {
     required String password,
     required String fullName,
     String? phone,
+    String? gender,
   }) async {
     final response = await client.post<Map<String, dynamic>>(
       ApiEndpoints.register,
@@ -54,6 +55,7 @@ class AuthRepository {
         'password': password,
         'fullName': fullName.trim(),
         if (phone != null && phone.isNotEmpty) 'phone': phone.trim(),
+        if (gender != null && gender.isNotEmpty) 'gender': gender,
       },
     );
 

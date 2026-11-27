@@ -10,10 +10,20 @@ class CreditBalanceModel {
   });
 
   factory CreditBalanceModel.fromJson(Map<String, dynamic> json) {
+    int parseBalance(dynamic value) => value is num
+        ? value.toInt()
+        : int.tryParse(value?.toString() ?? '') ?? 0;
+
     return CreditBalanceModel(
-      postCredits: (json['postCredits'] as num?)?.toInt() ?? 0,
-      valuationCredits: (json['valuationCredits'] as num?)?.toInt() ?? 0,
-      chatCredits: (json['chatCredits'] as num?)?.toInt() ?? 0,
+      postCredits: parseBalance(
+        json['postCredits'] ?? json['postBalanceAfter'],
+      ),
+      valuationCredits: parseBalance(
+        json['valuationCredits'] ?? json['valuationBalanceAfter'],
+      ),
+      chatCredits: parseBalance(
+        json['chatCredits'] ?? json['chatBalanceAfter'],
+      ),
     );
   }
 
@@ -89,8 +99,8 @@ class CreditQuoteModel {
   const CreditQuoteModel({
     this.listingQuantity = 0,
     this.valuationQuantity = 0,
-    this.listingUnitPrice = 10000,
-    this.valuationUnitPrice = 5000,
+    this.listingUnitPrice = 0,
+    this.valuationUnitPrice = 0,
     this.discountRate = 0.0,
     this.subtotal = 0.0,
     this.discountAmount = 0.0,
@@ -102,8 +112,9 @@ class CreditQuoteModel {
     return CreditQuoteModel(
       listingQuantity: (json['listingQuantity'] as num?)?.toInt() ?? 0,
       valuationQuantity: (json['valuationQuantity'] as num?)?.toInt() ?? 0,
-      listingUnitPrice: (json['listingUnitPrice'] as num?)?.toDouble() ?? 10000.0,
-      valuationUnitPrice: (json['valuationUnitPrice'] as num?)?.toDouble() ?? 5000.0,
+      listingUnitPrice: (json['listingUnitPrice'] as num?)?.toDouble() ?? 0.0,
+      valuationUnitPrice:
+          (json['valuationUnitPrice'] as num?)?.toDouble() ?? 0.0,
       discountRate: (json['discountRate'] as num?)?.toDouble() ?? 0.0,
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
       discountAmount: (json['discountAmount'] as num?)?.toDouble() ?? 0.0,
@@ -209,6 +220,7 @@ class CreditLedgerItemModel {
 
 class TopupPackageModel {
   final String id;
+  final int packageVersion;
   final String name;
   final String description;
   final int postCredits;
@@ -219,6 +231,7 @@ class TopupPackageModel {
 
   const TopupPackageModel({
     required this.id,
+    this.packageVersion = 0,
     required this.name,
     required this.description,
     required this.postCredits,
@@ -231,16 +244,19 @@ class TopupPackageModel {
   factory TopupPackageModel.fromJson(Map<String, dynamic> json) {
     return TopupPackageModel(
       id: json['id']?.toString() ?? '',
+      packageVersion: (json['packageVersion'] as num?)?.toInt() ?? 0,
       name: json['name'] ?? '',
       description: json['description'] ?? '',
       postCredits: (json['postCredits'] as num?)?.toInt() ?? 0,
       chatCredits: (json['chatCredits'] as num?)?.toInt() ?? 0,
       valuationCredits: (json['valuationCredits'] as num?)?.toInt() ?? 0,
       price: (json['price'] as num?)?.toDouble() ?? 0.0,
-      discountPercentage: (json['discountPercentage'] as num?)?.toDouble() ?? 0.0,
+      discountPercentage:
+          (json['discountPercentage'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
   bool get isCombo => name.toLowerCase().contains('combo');
-  double get originalPrice => discountPercentage > 0 ? (price / (1 - discountPercentage / 100)) : price;
+  double get originalPrice =>
+      discountPercentage > 0 ? (price / (1 - discountPercentage / 100)) : price;
 }

@@ -82,18 +82,22 @@ class AuthNotifier extends Notifier<AuthState> {
     required String password,
     required String fullName,
     String? phone,
+    String? gender,
   }) async {
     state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
     try {
-      final user = await _repository.register(
+      await _repository.register(
         email: email,
         password: password,
         fullName: fullName,
         phone: phone,
+        gender: gender,
       );
       state = state.copyWith(
-        status: AuthStatus.authenticated,
-        user: user,
+        // Registration requires email confirmation before protected seller
+        // onboarding APIs are used. Tokens remain stored for the OTP flow.
+        status: AuthStatus.unauthenticated,
+        clearUser: true,
         errorMessage: null,
       );
       return true;

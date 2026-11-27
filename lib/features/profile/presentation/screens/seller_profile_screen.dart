@@ -15,6 +15,10 @@ class SellerProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(profileNotifierProvider);
     final profile = state.profile;
+    final pickupAddress = state.pickupAddress;
+    final displayPickupAddress = pickupAddress?.address.trim().isNotEmpty == true
+        ? pickupAddress!.address
+        : profile?.fullAddress ?? 'Chưa thiết lập địa chỉ kho';
     final dateFormatter = DateFormat('dd/MM/yyyy');
 
     return Scaffold(
@@ -217,17 +221,18 @@ class SellerProfileScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              profile.fullAddress,
+                              displayPickupAddress,
                               style: const TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.4),
                             ),
-                            if (profile.latitude != null && profile.longitude != null) ...[
+                            if ((pickupAddress != null) ||
+                                (profile.latitude != null && profile.longitude != null)) ...[
                               const SizedBox(height: 6),
                               Row(
                                 children: [
                                   const Icon(Icons.gps_fixed, size: 14, color: AppColors.textMuted),
                                   const SizedBox(width: 4),
                                   Text(
-                                    'GPS: ${profile.latitude!.toStringAsFixed(4)}, ${profile.longitude!.toStringAsFixed(4)}',
+                                    'GPS: ${(pickupAddress?.latitude ?? profile.latitude!).toStringAsFixed(4)}, ${(pickupAddress?.longitude ?? profile.longitude!).toStringAsFixed(4)}',
                                     style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                                   ),
                                 ],
@@ -248,23 +253,36 @@ class SellerProfileScreen extends ConsumerWidget {
                                   final result = await context.push<Map<String, dynamic>?>(
                                     '/seller-address',
                                     extra: {
-                                      'initialLat': profile.latitude,
-                                      'initialLng': profile.longitude,
-                                      'initialAddress': profile.streetAddress,
+                                      'initialLat': pickupAddress?.latitude ?? profile.latitude,
+                                      'initialLng': pickupAddress?.longitude ?? profile.longitude,
+                                      'initialAddress': pickupAddress?.address ?? profile.streetAddress,
                                     },
                                   );
-                                  if (result != null && result['address'] != null) {
-                                    final addr = result['address'] as String;
-                                    final lat = (result['lat'] as num?)?.toDouble() ?? 21.0285;
-                                    final lng = (result['lng'] as num?)?.toDouble() ?? 105.8542;
-                                    await ref
+                                  if (result != null) {
+                                    final lat = (result['latitude'] as num?)?.toDouble();
+                                    final lng = (result['longitude'] as num?)?.toDouble();
+                                    if (lat == null || lng == null) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                            content: Text('Không nhận được tọa độ đã chọn. Vui lòng chọn lại vị trí.'),
+                                            backgroundColor: AppColors.error,
+                                          ),
+                                        );
+                                      }
+                                      return;
+                                    }
+                                    final saved = await ref
                                         .read(profileNotifierProvider.notifier)
-                                        .updatePickupAddress(address: addr, lat: lat, lng: lng);
+                                        .updatePickupAddress(lat: lat, lng: lng);
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Đã cập nhật kho lấy hàng Lalamove thành công!'),
-                                          backgroundColor: AppColors.success,
+                                        SnackBar(
+                                          content: Text(saved
+                                              ? 'Đã cập nhật kho lấy hàng Lalamove thành công!'
+                                              : ref.read(profileNotifierProvider).errorMessage ??
+                                                  'Không thể lưu địa chỉ kho. Vui lòng thử lại.'),
+                                          backgroundColor: saved ? AppColors.success : AppColors.error,
                                         ),
                                       );
                                     }

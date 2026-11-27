@@ -11,17 +11,21 @@ class Step3AcceptDescription extends ConsumerStatefulWidget {
   const Step3AcceptDescription({super.key});
 
   @override
-  ConsumerState<Step3AcceptDescription> createState() => _Step3AcceptDescriptionState();
+  ConsumerState<Step3AcceptDescription> createState() =>
+      _Step3AcceptDescriptionState();
 }
 
-class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription> {
+class _Step3AcceptDescriptionState
+    extends ConsumerState<Step3AcceptDescription> {
   bool _skipValuation = false;
 
   Future<void> _handleAccept() async {
     final notifier = ref.read(createListingNotifierProvider.notifier);
     final ok = await notifier.acceptDescription(skipValuation: _skipValuation);
     if (!ok && mounted) {
-      final err = ref.read(createListingNotifierProvider).errorMessage ?? 'Lỗi xác nhận mô tả';
+      final err =
+          ref.read(createListingNotifierProvider).errorMessage ??
+          'Lỗi xác nhận mô tả';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(err), backgroundColor: AppColors.error),
       );
@@ -32,10 +36,12 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
   Widget build(BuildContext context) {
     final state = ref.watch(createListingNotifierProvider);
     final categories = ref.watch(categoriesProvider).asData?.value ?? [];
-    final categoryName = categories.firstWhere(
-      (c) => c.id == state.categoryId,
-      orElse: () => const CategoryModel(id: '', name: 'Thiết bị gia dụng'),
-    ).name;
+    final categoryName = categories
+        .firstWhere(
+          (c) => c.id == state.categoryId,
+          orElse: () => const CategoryModel(id: '', name: 'Thiết bị gia dụng'),
+        )
+        .name;
 
     final pkg = state.shippingPackage;
 
@@ -60,7 +66,11 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                     color: AppColors.primaryLight,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.check_circle_outline, color: AppColors.primary, size: 24),
+                  child: const Icon(
+                    Icons.check_circle_outline,
+                    color: AppColors.primary,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -69,12 +79,19 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                     children: [
                       Text(
                         'Bước 3: Lưu Draft & Xác Nhận Mô Tả',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.textPrimary),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                       SizedBox(height: 2),
                       Text(
                         'Mô tả phải được xác nhận trước khi AI định giá và gửi đăng bài.',
-                        style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -102,26 +119,47 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     const Text(
                       'BẢN TÓM TẮT SNAPSHOT NỘI DUNG',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.5),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textMuted,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
-                        color: state.descriptionAccepted ? AppColors.successLight : Colors.amber.shade50,
+                        color: state.descriptionAccepted
+                            ? AppColors.successLight
+                            : Colors.amber.shade50,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: state.descriptionAccepted ? AppColors.success : Colors.amber.shade300),
+                        border: Border.all(
+                          color: state.descriptionAccepted
+                              ? AppColors.success
+                              : Colors.amber.shade300,
+                        ),
                       ),
                       child: Text(
-                        state.descriptionAccepted ? '✓ Đã xác nhận' : 'Chờ xác nhận',
+                        state.descriptionAccepted
+                            ? '✓ Đã xác nhận'
+                            : 'Chờ xác nhận',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
-                          color: state.descriptionAccepted ? AppColors.success : Colors.amber.shade900,
+                          color: state.descriptionAccepted
+                              ? AppColors.success
+                              : Colors.amber.shade900,
                         ),
                       ),
                     ),
@@ -130,11 +168,21 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                 const Divider(height: 20),
 
                 // Title
-                const Text('Tiêu đề bài đăng:', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                const Text(
+                  'Tiêu đề bài đăng:',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   state.title.isNotEmpty ? state.title : 'Chưa có tiêu đề',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 12),
 
@@ -145,11 +193,20 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Danh mục & Hãng:', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                          const Text(
+                            'Danh mục & Hãng:',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
                           const SizedBox(height: 2),
                           Text(
                             '$categoryName - ${state.brand}',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
@@ -158,11 +215,21 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Tình trạng máy:', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                          const Text(
+                            'Tình trạng máy:',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
                           const SizedBox(height: 2),
                           Text(
                             state.condition.label,
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
                           ),
                         ],
                       ),
@@ -171,13 +238,31 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                 ),
                 const SizedBox(height: 10),
 
-                if (state.purchaseTimeNote.isNotEmpty || state.purchaseYear > 0) ...[
-                  Row(
+                if (state.purchaseTimeNote.isNotEmpty ||
+                    state.purchaseYear > 0) ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       if (state.purchaseYear > 0)
-                        Text('Năm mua: ${state.purchaseYear}   •   ', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                        Text(
+                          'Năm mua: ${state.purchaseYear}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
                       if (state.purchaseTimeNote.isNotEmpty)
-                        Text('Thời gian dùng: ${state.purchaseTimeNote}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                        Text(
+                          DateTime.tryParse(state.purchaseTimeNote) != null
+                              ? 'Ngày mua: ${DateTime.parse(state.purchaseTimeNote).day.toString().padLeft(2, '0')}/${DateTime.parse(state.purchaseTimeNote).month.toString().padLeft(2, '0')}/${DateTime.parse(state.purchaseTimeNote).year}'
+                              : 'Thời gian dùng: ${state.purchaseTimeNote}',
+                          softWrap: true,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -192,12 +277,19 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.inventory_2_outlined, size: 16, color: AppColors.textSecondary),
+                      const Icon(
+                        Icons.inventory_2_outlined,
+                        size: 16,
+                        color: AppColors.textSecondary,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Kiện hàng: ${(pkg.weightGrams / 1000).toStringAsFixed(1)} kg  |  ${pkg.lengthCm} × ${pkg.widthCm} × ${pkg.heightCm} cm',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -206,7 +298,13 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                 const SizedBox(height: 14),
 
                 // Description Preview
-                const Text('Nội dung mô tả chi tiết:', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                const Text(
+                  'Nội dung mô tả chi tiết:',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
                 const SizedBox(height: 6),
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -218,7 +316,9 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                   constraints: const BoxConstraints(maxHeight: 180),
                   child: SingleChildScrollView(
                     child: MarkdownBody(
-                      data: state.description.isNotEmpty ? state.description : '*Chưa có mô tả*',
+                      data: state.description.isNotEmpty
+                          ? state.description
+                          : '*Chưa có mô tả*',
                       styleSheet: MarkdownStyleSheet(
                         p: const TextStyle(fontSize: 12, height: 1.4),
                       ),
@@ -246,7 +346,11 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
                 Expanded(
                   child: Text(
                     'Quy định thẩm định nội dung: Khi bạn bấm xác nhận, hệ thống sẽ lưu snapshot và khóa dữ liệu mô tả để AI tính toán khoảng giá hợp lý. Nếu sau này bạn sửa lại mô tả, trạng thái sẽ tự động đặt lại và cần xác nhận lại.',
-                    style: TextStyle(fontSize: 11, color: Colors.blue.shade900, height: 1.35),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.blue.shade900,
+                      height: 1.35,
+                    ),
                   ),
                 ),
               ],
@@ -276,7 +380,11 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
             text: _skipValuation
                 ? 'Xác Nhận & Sang Bước 5 (Đăng Bài)'
                 : 'Xác Nhận Mô Tả & Sang Bước 4 (Định Giá)',
-            icon: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
+            icon: const Icon(
+              Icons.arrow_forward_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
             isLoading: state.isLoading,
             onPressed: () => _handleAccept(),
           ),
@@ -285,16 +393,20 @@ class _Step3AcceptDescriptionState extends ConsumerState<Step3AcceptDescription>
           OutlinedButton(
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             onPressed: () {
               ref.read(createListingNotifierProvider.notifier).goToStep(1);
             },
-            child: const Text('Quay lại Bước 2 (Chỉnh sửa nội dung)', style: TextStyle(fontSize: 12)),
+            child: const Text(
+              'Quay lại Bước 2 (Chỉnh sửa nội dung)',
+              style: TextStyle(fontSize: 12),
+            ),
           ),
         ],
       ),
     );
   }
 }
-

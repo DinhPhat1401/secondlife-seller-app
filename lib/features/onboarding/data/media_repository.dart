@@ -10,39 +10,57 @@ class MediaRepository {
   MediaRepository({required this.client});
 
   /// Compress and upload an image to Cloudinary via Backend
-  Future<String> uploadImage(File file, {String folder = 'seller-verifications'}) async {
+  Future<String> uploadImage(
+    File file, {
+    String folder = 'seller-verifications',
+  }) async {
     // Compress image before upload
     final filePath = file.absolute.path;
-    final lastIndex = filePath.lastIndexOf(RegExp(r'.jp'));
-    final splitted = filePath.substring(0, (lastIndex));
-    final outPath = '${splitted}_compressed.jpg';
+    final separatorIndex = filePath.lastIndexOf(Platform.pathSeparator);
+    final extensionIndex = filePath.lastIndexOf('.');
+    final basePath = extensionIndex > separatorIndex
+        ? filePath.substring(0, extensionIndex)
+        : filePath;
+    final outPath = '${basePath}_compressed.jpg';
 
     final compressed = await FlutterImageCompress.compressAndGetFile(
       file.absolute.path,
       outPath,
-      quality: 80,
-      minWidth: 1200,
-      minHeight: 1200,
+      quality: 85,
+      minWidth: 1600,
+      minHeight: 1600,
     );
 
     final uploadFile = compressed != null ? File(compressed.path) : file;
     final fileName = uploadFile.path.split(Platform.pathSeparator).last;
+    try {
+      final formData = FormData.fromMap({
+        'file': await MultipartFile.fromFile(
+          uploadFile.path,
+          filename: fileName,
+        ),
+        'folder': folder,
+      });
 
-    final formData = FormData.fromMap({
-      'file': await MultipartFile.fromFile(uploadFile.path, filename: fileName),
-      'folder': folder,
-    });
+      final response = await client.post<Map<String, dynamic>>(
+        ApiEndpoints.mediaUpload,
+        data: formData,
+      );
 
-    final response = await client.post<Map<String, dynamic>>(
-      ApiEndpoints.mediaUpload,
-      data: formData,
-    );
+      final data = response.data;
+      if (data != null && data['url'] != null) {
+        return data['url'] as String;
+      }
 
-    final data = response.data;
-    if (data != null && data['url'] != null) {
-      return data['url'] as String;
+      throw Exception('Không nhận được URL ảnh sau khi tải lên');
+    } finally {
+      if (compressed != null) {
+        try {
+          await File(compressed.path).delete();
+        } catch (_) {
+          // Temporary compression cleanup must not hide upload results.
+        }
+      }
     }
-
-    throw Exception('Không nhận được URL ảnh sau khi tải lên');
   }
 }

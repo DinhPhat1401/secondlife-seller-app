@@ -90,15 +90,11 @@ class CreditNotifier extends Notifier<CreditState> {
 
     try {
       final pricingData = await _repo.getPricing();
-      final prices = pricingData['prices'] as List<CreditPricingRuleModel>? ?? [];
-      final discountTiers = pricingData['discountTiers'] as List<CreditDiscountTierModel>? ?? [];
-      final quote = pricingData['quote'] as CreditQuoteModel? ??
-          _calculateLocalQuote(
-            listingQty: 5,
-            valuationQty: 5,
-            prices: prices,
-            tiers: discountTiers,
-          );
+      final prices =
+          pricingData['prices'] as List<CreditPricingRuleModel>? ?? [];
+      final discountTiers =
+          pricingData['discountTiers'] as List<CreditDiscountTierModel>? ?? [];
+      final quote = pricingData['quote'] as CreditQuoteModel?;
 
       state = state.copyWith(
         isLoading: false,
@@ -123,68 +119,16 @@ class CreditNotifier extends Notifier<CreditState> {
       );
 
       final serverQuote = pricingData['quote'] as CreditQuoteModel?;
-      final quote = serverQuote ??
-          _calculateLocalQuote(
-            listingQty: listingQty,
-            valuationQty: valuationQty,
-            prices: state.prices,
-            tiers: state.discountTiers,
-          );
-
-      state = state.copyWith(quote: quote);
-    } catch (_) {
-      // Fallback local calculation
-      final localQuote = _calculateLocalQuote(
-        listingQty: listingQty,
-        valuationQty: valuationQty,
-        prices: state.prices,
-        tiers: state.discountTiers,
-      );
-      state = state.copyWith(quote: localQuote);
-    }
-  }
-
-  CreditQuoteModel _calculateLocalQuote({
-    required int listingQty,
-    required int valuationQty,
-    required List<CreditPricingRuleModel> prices,
-    required List<CreditDiscountTierModel> tiers,
-  }) {
-    double listingUnitPrice = 10000;
-    double valuationUnitPrice = 5000;
-
-    for (final p in prices) {
-      if (p.creditType == 'LISTING') listingUnitPrice = p.unitPrice;
-      if (p.creditType == 'VALUATION') valuationUnitPrice = p.unitPrice;
-    }
-
-    final subtotal = (listingQty * listingUnitPrice) + (valuationQty * valuationUnitPrice);
-    final totalQty = listingQty + valuationQty;
-
-    double discountRate = 0.0;
-    for (final tier in tiers) {
-      if (tier.active && totalQty >= tier.minQuantity) {
-        if (tier.maxQuantity == null || totalQty <= tier.maxQuantity!) {
-          if (tier.discountRate > discountRate) {
-            discountRate = tier.discountRate;
-          }
-        }
+      if (serverQuote == null) {
+        state = state.copyWith(
+          errorMessage: 'Máy chủ chưa trả về báo giá tín dụng hợp lệ.',
+        );
+        return;
       }
+      state = state.copyWith(quote: serverQuote, errorMessage: null);
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
     }
-
-    final discountAmount = subtotal * discountRate;
-    final finalFee = subtotal - discountAmount;
-
-    return CreditQuoteModel(
-      listingQuantity: listingQty,
-      valuationQuantity: valuationQty,
-      listingUnitPrice: listingUnitPrice,
-      valuationUnitPrice: valuationUnitPrice,
-      discountRate: discountRate,
-      subtotal: subtotal,
-      discountAmount: discountAmount,
-      finalFee: finalFee,
-    );
   }
 
   Future<CreditPurchaseModel?> purchaseCredits({
@@ -208,10 +152,20 @@ class CreditNotifier extends Notifier<CreditState> {
     }
   }
 
-  Future<bool> purchaseTopupPackage(String packageId) async {
+  Future<bool> purchaseTopupPackage({
+    required String packageId,
+    required String requestId,
+    required int packageVersion,
+    required double expectedPrice,
+  }) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final newBalance = await _repo.purchaseTopupPackage(packageId);
+      final newBalance = await _repo.purchaseTopupPackage(
+        packageId: packageId,
+        requestId: requestId,
+        packageVersion: packageVersion,
+        expectedPrice: expectedPrice,
+      );
       state = state.copyWith(isLoading: false, balance: newBalance);
       // Reload wallet balance to reflect payment deduction
       ref.read(sellerWalletNotifierProvider.notifier).loadWalletData();
@@ -233,5 +187,6 @@ class CreditNotifier extends Notifier<CreditState> {
   }
 }
 
-final creditNotifierProvider =
-    NotifierProvider<CreditNotifier, CreditState>(CreditNotifier.new);
+final creditNotifierProvider = NotifierProvider<CreditNotifier, CreditState>(
+  CreditNotifier.new,
+);

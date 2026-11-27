@@ -142,8 +142,14 @@ class _AddressMapPickerScreenState extends ConsumerState<AddressMapPickerScreen>
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+                subdomains: const ['a', 'b', 'c'],
                 userAgentPackageName: 'tech.secondlife.seller',
+                tileProvider: NetworkTileProvider(
+                  headers: {
+                    'User-Agent': 'SecondLifeSellerApp/1.0 (tech.secondlife.seller; contact@secondlife.tech)',
+                  },
+                ),
               ),
             ],
           ),

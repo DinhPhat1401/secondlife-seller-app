@@ -10,6 +10,7 @@ final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
 
 class ProfileState {
   final SellerProfileModel? profile;
+  final SellerPickupAddressModel? pickupAddress;
   final bool isLoading;
   final bool isSaving;
   final String? errorMessage;
@@ -17,6 +18,7 @@ class ProfileState {
 
   const ProfileState({
     this.profile,
+    this.pickupAddress,
     this.isLoading = false,
     this.isSaving = false,
     this.errorMessage,
@@ -25,6 +27,7 @@ class ProfileState {
 
   ProfileState copyWith({
     SellerProfileModel? profile,
+    SellerPickupAddressModel? pickupAddress,
     bool? isLoading,
     bool? isSaving,
     String? errorMessage,
@@ -32,6 +35,7 @@ class ProfileState {
   }) {
     return ProfileState(
       profile: profile ?? this.profile,
+      pickupAddress: pickupAddress ?? this.pickupAddress,
       isLoading: isLoading ?? this.isLoading,
       isSaving: isSaving ?? this.isSaving,
       errorMessage: errorMessage,
@@ -57,7 +61,17 @@ class ProfileNotifier extends Notifier<ProfileState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final res = await _repository.getProfile();
-      state = state.copyWith(profile: res, isLoading: false);
+      SellerPickupAddressModel? pickupAddress;
+      try {
+        pickupAddress = await _repository.getPickupAddress();
+      } catch (_) {
+        // The profile remains usable if the optional pickup-address request fails.
+      }
+      state = state.copyWith(
+        profile: res,
+        pickupAddress: pickupAddress,
+        isLoading: false,
+      );
     } catch (_) {
       state = state.copyWith(
         isLoading: false,
@@ -86,20 +100,23 @@ class ProfileNotifier extends Notifier<ProfileState> {
   }
 
   Future<bool> updatePickupAddress({
-    required String address,
     required double lat,
     required double lng,
   }) async {
     state = state.copyWith(isSaving: true, errorMessage: null, successMessage: null);
     try {
-      await _repository.updatePickupAddress(address: address, lat: lat, lng: lng);
-      final updatedProfile = state.profile?.copyWith(
-        streetAddress: address,
-        latitude: lat,
-        longitude: lng,
+      final profile = state.profile;
+      if (profile == null || profile.phone.trim().isEmpty) {
+        throw StateError('Thiếu thông tin tên hoặc số điện thoại cửa hàng');
+      }
+      final pickupAddress = await _repository.updatePickupAddress(
+        name: profile.fullName,
+        phone: profile.phone,
+        lat: lat,
+        lng: lng,
       );
       state = state.copyWith(
-        profile: updatedProfile,
+        pickupAddress: pickupAddress,
         isSaving: false,
         successMessage: 'Đã cập nhật kho lấy hàng Lalamove thành công!',
       );

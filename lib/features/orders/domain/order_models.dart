@@ -75,6 +75,55 @@ class DeliveryAddressModel {
   }
 }
 
+class SellerCommissionPreviewModel {
+  final double rate;
+  final double platformCommission;
+  final double sellerPayout;
+
+  const SellerCommissionPreviewModel({
+    required this.rate,
+    required this.platformCommission,
+    required this.sellerPayout,
+  });
+
+  factory SellerCommissionPreviewModel.fromJson(Map<String, dynamic> json) {
+    return SellerCommissionPreviewModel(
+      rate: (json['rate'] as num?)?.toDouble() ?? 0.0,
+      platformCommission: (json['platformCommission'] as num?)?.toDouble() ?? 0.0,
+      sellerPayout: (json['sellerPayout'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class SellerOrderReturnInfo {
+  final String? orderId;
+  final String? reportId;
+  final String? shipmentId;
+  final String? shipmentStatus;
+  final String? orderCode;
+  final DateTime? refundedAt;
+
+  const SellerOrderReturnInfo({
+    this.orderId,
+    this.reportId,
+    this.shipmentId,
+    this.shipmentStatus,
+    this.orderCode,
+    this.refundedAt,
+  });
+
+  factory SellerOrderReturnInfo.fromJson(Map<String, dynamic> json) {
+    return SellerOrderReturnInfo(
+      orderId: json['orderId']?.toString(),
+      reportId: json['reportId']?.toString(),
+      shipmentId: json['shipmentId']?.toString(),
+      shipmentStatus: json['shipmentStatus']?.toString(),
+      orderCode: json['orderCode']?.toString(),
+      refundedAt: DateTime.tryParse(json['refundedAt']?.toString() ?? ''),
+    );
+  }
+}
+
 class SellerOrderModel {
   final String id;
   final String? orderNumber;
@@ -90,11 +139,17 @@ class SellerOrderModel {
   final double platformFee;
   final double netPayout;
   final OrderStatus status;
+  final String? escrowStatus;
+  final DateTime? sellerConfirmedAt;
+  final DateTime? sellerReadyAt;
+  final DateTime? confirmationDeadline;
   final DateTime? finalPaymentDeadline;
   final bool hasInspection;
   final String? shipmentId;
   final String? createdAt;
   final String? updatedAt;
+  final SellerCommissionPreviewModel? commissionPreview;
+  final SellerOrderReturnInfo? orderReturn;
 
   const SellerOrderModel({
     required this.id,
@@ -111,14 +166,48 @@ class SellerOrderModel {
     this.platformFee = 0.0,
     required this.netPayout,
     required this.status,
+    this.escrowStatus,
+    this.sellerConfirmedAt,
+    this.sellerReadyAt,
+    this.confirmationDeadline,
     this.finalPaymentDeadline,
     this.hasInspection = false,
     this.shipmentId,
     this.createdAt,
     this.updatedAt,
+    this.commissionPreview,
+    this.orderReturn,
   });
 
+  static DeliveryAddressModel? _parseDeliveryAddress(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is Map<String, dynamic>) {
+      return DeliveryAddressModel.fromJson(raw);
+    }
+    if (raw is Map) {
+      return DeliveryAddressModel.fromJson(Map<String, dynamic>.from(raw));
+    }
+    final str = raw.toString().trim();
+    if (str.isEmpty) return null;
+    if (str.startsWith('{') && str.endsWith('}')) {
+      try {
+        final decoded = jsonDecode(str);
+        if (decoded is Map) {
+          return DeliveryAddressModel.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      } catch (_) {}
+    }
+    return DeliveryAddressModel(name: '', phone: '', address: str);
+  }
+
   factory SellerOrderModel.fromJson(Map<String, dynamic> json) {
+    final commissionPreview = json['sellerCommissionPreview'] is Map
+        ? SellerCommissionPreviewModel.fromJson(
+            Map<String, dynamic>.from(json['sellerCommissionPreview'] as Map),
+          )
+        : null;
     final itemPrice =
         (json['finalPrice'] as num?)?.toDouble() ??
         (json['itemPrice'] as num?)?.toDouble() ??
@@ -127,51 +216,102 @@ class SellerOrderModel {
         (json['price'] as num?)?.toDouble() ??
         0.0;
     final platformFee =
+        commissionPreview?.platformCommission ??
         (json['platformFee'] as num?)?.toDouble() ??
         (json['commissionFee'] as num?)?.toDouble() ??
         0.0;
     final shippingFee = (json['shippingFee'] as num?)?.toDouble() ?? 0.0;
     final netPayout =
-        (json['netPayout'] as num?)?.toDouble() ?? (itemPrice - platformFee);
+        commissionPreview?.sellerPayout ??
+        (json['netPayout'] as num?)?.toDouble() ??
+        (itemPrice - platformFee);
 
     return SellerOrderModel(
       id: json['id']?.toString() ?? '',
-      orderNumber: json['orderNumber'] ?? json['code'],
+      orderNumber: (json['orderNumber'] ?? json['code'])?.toString(),
       postId: json['postId']?.toString(),
       postTitle:
-          json['postTitle'] ??
-          json['productTitle'] ??
-          json['listingTitle'] ??
-          '',
+          (json['postTitle'] ??
+                  json['productTitle'] ??
+                  json['listingTitle'] ??
+                  '')
+              .toString(),
       postThumbnail:
-          json['postThumbnail'] ?? json['productImageUrl'] ?? json['imageUrl'],
+          (json['postThumbnail'] ??
+                  json['postImageUrl'] ??
+                  json['productImageUrl'] ??
+                  json['imageUrl'])
+              ?.toString(),
       buyerId: json['buyerId']?.toString() ?? '',
-      buyerName: json['buyerName'] ?? json['recipientName'] ?? '',
-      buyerPhone: json['buyerPhone'] ?? json['recipientPhone'] ?? '',
-      deliveryAddress: json['deliveryAddress'] != null
-          ? DeliveryAddressModel.fromJson(
-              json['deliveryAddress'] as Map<String, dynamic>,
-            )
-          : null,
+      buyerName: (json['buyerName'] ?? json['recipientName'] ?? '').toString(),
+      buyerPhone:
+          (json['buyerPhone'] ?? json['recipientPhone'] ?? '').toString(),
+      deliveryAddress: _parseDeliveryAddress(json['deliveryAddress']),
       itemPrice: itemPrice,
       shippingFee: shippingFee,
       platformFee: platformFee,
       netPayout: netPayout,
-      status: OrderStatus.fromString(json['status'] as String?),
+      status: OrderStatus.fromString(json['status']?.toString()),
+      escrowStatus: json['escrowStatus']?.toString(),
+      sellerConfirmedAt: DateTime.tryParse(
+        json['sellerConfirmedAt']?.toString() ?? '',
+      ),
+      sellerReadyAt: DateTime.tryParse(json['sellerReadyAt']?.toString() ?? ''),
+      confirmationDeadline: DateTime.tryParse(
+        json['confirmationDeadline']?.toString() ?? '',
+      ),
       finalPaymentDeadline: DateTime.tryParse(
         json['finalPaymentDeadline']?.toString() ?? '',
       ),
       hasInspection: json['hasInspection'] as bool? ?? false,
       shipmentId: json['shipmentId']?.toString(),
-      createdAt: json['createdAt'] ?? '',
-      updatedAt: json['updatedAt'],
+      createdAt: json['createdAt']?.toString() ?? '',
+      updatedAt: json['updatedAt']?.toString(),
+      commissionPreview: commissionPreview,
+      orderReturn: json['orderReturn'] is Map
+          ? SellerOrderReturnInfo.fromJson(
+              Map<String, dynamic>.from(json['orderReturn'] as Map),
+            )
+          : null,
     );
+  }
+
+  factory SellerOrderModel.fromFeedItem(Map<String, dynamic> feedItem) {
+    final orderJson = Map<String, dynamic>.from(
+      (feedItem['order'] as Map<String, dynamic>?) ?? const {},
+    );
+    if (feedItem['buyerName'] != null) {
+      orderJson['buyerName'] = feedItem['buyerName'];
+    }
+    if (feedItem['postImageUrl'] != null) {
+      orderJson['postImageUrl'] = feedItem['postImageUrl'];
+    }
+    if (feedItem['sellerCommissionPreview'] != null) {
+      orderJson['sellerCommissionPreview'] =
+          feedItem['sellerCommissionPreview'];
+    }
+    if (feedItem['orderReturn'] != null) {
+      orderJson['orderReturn'] = feedItem['orderReturn'];
+    }
+    if (feedItem['inspection'] is Map) {
+      orderJson['hasInspection'] = true;
+    }
+    return SellerOrderModel.fromJson(orderJson);
   }
 
   bool get isPendingFinalPayment => status == OrderStatus.pendingFinalPayment;
   bool get isExpiredOrForfeited =>
       status == OrderStatus.expired ||
       (status == OrderStatus.cancelled && hasInspection);
+  bool get canSellerConfirm =>
+      (status == OrderStatus.pending || status == OrderStatus.confirmed) &&
+      sellerConfirmedAt == null;
+  bool get canMarkReadyForPickup =>
+      (status == OrderStatus.confirmed || sellerConfirmedAt != null) &&
+      status != OrderStatus.shipping &&
+      status != OrderStatus.delivered &&
+      status != OrderStatus.cancelled &&
+      sellerReadyAt == null;
 }
 
 List<String> parseEvidencePhotosFromNote(String? note) {
@@ -193,6 +333,8 @@ List<String> parseEvidencePhotosFromNote(String? note) {
 class SellerInspectionOrderModel {
   final String id;
   final String postId;
+  final String? preListingQuoteId;
+  final String? inspectionScope;
   final String postTitle;
   final List<String> postImageUrls;
   final double postPrice;
@@ -211,6 +353,8 @@ class SellerInspectionOrderModel {
   final String? inspectorAvatarUrl;
   final String orderType; // 'AT_HOME' | 'AT_CENTER'
   final String feePayer; // 'BUYER_PAYS' | 'SELLER_PAYS' | 'SPLIT_50_50'
+  final int? buyerFeePercent;
+  final int? previousBuyerFeePercent;
   final String status;
   final String? customerStatus;
   final String? note;
@@ -241,6 +385,13 @@ class SellerInspectionOrderModel {
 
   // AT_HOME Check-in & Schedule
   final DateTime? appointmentScheduledAt;
+  final String? appointmentShift;
+  final String? appointmentNote;
+  final String? appointmentStatus;
+  final DateTime? counterScheduledAt;
+  final String? counterShift;
+  final String? counterNote;
+  final String? appointmentRejectionReason;
   final String? homeCheckInCode;
   final DateTime? homeCheckedInAt;
 
@@ -275,6 +426,8 @@ class SellerInspectionOrderModel {
   const SellerInspectionOrderModel({
     required this.id,
     required this.postId,
+    this.preListingQuoteId,
+    this.inspectionScope,
     required this.postTitle,
     this.postImageUrls = const [],
     this.postPrice = 0.0,
@@ -293,6 +446,8 @@ class SellerInspectionOrderModel {
     this.inspectorAvatarUrl,
     required this.orderType,
     required this.feePayer,
+    this.buyerFeePercent,
+    this.previousBuyerFeePercent,
     required this.status,
     this.customerStatus,
     this.note,
@@ -317,6 +472,13 @@ class SellerInspectionOrderModel {
     this.finalShippingFee,
     this.linkedOrderId,
     this.appointmentScheduledAt,
+    this.appointmentShift,
+    this.appointmentNote,
+    this.appointmentStatus,
+    this.counterScheduledAt,
+    this.counterShift,
+    this.counterNote,
+    this.appointmentRejectionReason,
     this.homeCheckInCode,
     this.homeCheckedInAt,
     this.conditionScore,
@@ -394,6 +556,8 @@ class SellerInspectionOrderModel {
     return SellerInspectionOrderModel(
       id: json['id']?.toString() ?? '',
       postId: json['postId']?.toString() ?? '',
+      preListingQuoteId: json['preListingQuoteId']?.toString(),
+      inspectionScope: json['inspectionScope']?.toString(),
       postTitle:
           json['postTitle']?.toString() ??
           json['productTitle']?.toString() ??
@@ -417,6 +581,8 @@ class SellerInspectionOrderModel {
       inspectorAvatarUrl: json['inspectorAvatarUrl']?.toString(),
       orderType: json['orderType']?.toString() ?? 'AT_CENTER',
       feePayer: json['feePayer']?.toString() ?? 'BUYER_PAYS',
+      buyerFeePercent: (json['buyerFeePercent'] as num?)?.toInt(),
+      previousBuyerFeePercent: (json['previousBuyerFeePercent'] as num?)?.toInt(),
       status: json['status']?.toString() ?? 'WAITING_SELLER_APPROVAL',
       customerStatus: json['customerStatus']?.toString(),
       note: json['note']?.toString(),
@@ -453,6 +619,14 @@ class SellerInspectionOrderModel {
           : null,
       linkedOrderId: json['linkedOrderId']?.toString(),
       appointmentScheduledAt: _parseDate(json['appointmentScheduledAt']),
+      appointmentShift: json['appointmentShift']?.toString(),
+      appointmentNote: json['appointmentNote']?.toString(),
+      appointmentStatus: json['appointmentStatus']?.toString(),
+      counterScheduledAt: _parseDate(json['counterScheduledAt']),
+      counterShift: json['counterShift']?.toString(),
+      counterNote: json['counterNote']?.toString(),
+      appointmentRejectionReason:
+          json['appointmentRejectionReason']?.toString(),
       homeCheckInCode: json['homeCheckInCode']?.toString(),
       homeCheckedInAt: _parseDate(json['homeCheckedInAt']),
       conditionScore: json['conditionScore'] != null
@@ -482,7 +656,33 @@ class SellerInspectionOrderModel {
 
   bool get isAtCenter => orderType.toUpperCase() == 'AT_CENTER';
   bool get isAtHome => orderType.toUpperCase() == 'AT_HOME';
+  bool get isPreListing =>
+      inspectionScope?.toUpperCase() == 'PRE_LISTING' ||
+      (preListingQuoteId != null && preListingQuoteId!.isNotEmpty);
   bool get canSellerRespond => status == 'WAITING_SELLER_APPROVAL';
+  bool get hasCounterAppointment =>
+      appointmentStatus?.toUpperCase() == 'COUNTERED_BY_CENTER' &&
+      counterScheduledAt != null;
+  bool get isAppointmentRejected =>
+      appointmentStatus?.toUpperCase() == 'REJECTED';
+  bool get canScheduleAppointment =>
+      isAtHome &&
+      const ['CONFIRMED_PENDING_DISPATCH', 'DISPATCHED', 'SCHEDULED']
+          .contains(status) &&
+      (appointmentStatus == null ||
+          appointmentStatus!.isEmpty ||
+          appointmentStatus == 'REJECTED' ||
+          appointmentStatus == 'COUNTERED_BY_CENTER');
+  String get appointmentShiftLabel {
+    switch (appointmentShift?.toUpperCase()) {
+      case 'MORNING':
+        return 'Ca sáng (08:30 - 12:00)';
+      case 'AFTERNOON':
+        return 'Ca chiều (13:30 - 17:30)';
+      default:
+        return appointmentShift ?? '';
+    }
+  }
   bool get isPaymentDeadlineExpired =>
       paymentDeadline != null && paymentDeadline!.isBefore(DateTime.now());
   bool get isSellerFeePaymentPending =>
@@ -505,6 +705,10 @@ class SellerInspectionOrderModel {
       appealDeadline!.isAfter(DateTime.now());
 
   String get feePayerLabel {
+    if (buyerFeePercent != null) {
+      final sellerPct = 100 - buyerFeePercent!;
+      return 'Người mua $buyerFeePercent% / Người bán $sellerPct%';
+    }
     switch (feePayer.toUpperCase()) {
       case 'BUYER_PAYS':
         return 'Người mua chịu toàn bộ';

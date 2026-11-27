@@ -49,6 +49,12 @@ class SellerReputationScreen extends ConsumerWidget {
                       _buildMetricsGrid(rep),
                     ],
 
+                    const SizedBox(height: 20),
+                    _buildCustomerReviewsSection(
+                      state.reviewSummary,
+                      state.reviews,
+                    ),
+
                     const SizedBox(height: 24),
                     // History Header
                     Row(
@@ -409,6 +415,224 @@ class SellerReputationScreen extends ConsumerWidget {
               '${item.scoreAfter!.toStringAsFixed(0)} đ',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCustomerReviewsSection(
+    SellerReviewSummaryModel? summary,
+    List<SellerOrderReviewItemModel> reviews,
+  ) {
+    final avg = summary?.averageRating ?? 0.0;
+    final total = summary?.totalReviews ?? reviews.length;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.star_rounded, size: 20, color: Color(0xFFF59E0B)),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Đánh Giá Từ Khách Hàng',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                '$total đánh giá',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Column(
+                children: [
+                  Text(
+                    total > 0 ? avg.toStringAsFixed(1) : '--',
+                    style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List.generate(
+                      5,
+                      (i) => Icon(
+                        i < avg.round()
+                            ? Icons.star_rounded
+                            : Icons.star_border_rounded,
+                        size: 16,
+                        color: const Color(0xFFF59E0B),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  children: [5, 4, 3, 2, 1].map((star) {
+                    final count = summary?.ratingCounts[star] ?? 0;
+                    final ratio = total > 0 ? count / total : 0.0;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Text(
+                            '$star★',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: ratio,
+                                minHeight: 6,
+                                backgroundColor: AppColors.divider,
+                                valueColor: const AlwaysStoppedAnimation(
+                                  Color(0xFFF59E0B),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          SizedBox(
+                            width: 22,
+                            child: Text(
+                              '$count',
+                              textAlign: TextAlign.end,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+          if (reviews.isEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Chưa có đánh giá nào từ người mua.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+          ] else ...[
+            const Divider(height: 22),
+            ...reviews.take(5).map((r) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            r.buyerName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(
+                            5,
+                            (i) => Icon(
+                              i < r.rating
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              size: 13,
+                              color: const Color(0xFFF59E0B),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (r.productTitle != null && r.productTitle!.isNotEmpty)
+                      Text(
+                        r.productTitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    if (r.comment.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        r.comment,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                    if (r.tags.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: r.tags
+                            .map(
+                              (t) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.background,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Text(
+                                  t,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );

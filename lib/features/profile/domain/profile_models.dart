@@ -110,6 +110,32 @@ class SellerProfileModel {
   }
 }
 
+class SellerPickupAddressModel {
+  final String name;
+  final String phone;
+  final String address;
+  final double latitude;
+  final double longitude;
+
+  const SellerPickupAddressModel({
+    required this.name,
+    required this.phone,
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  factory SellerPickupAddressModel.fromJson(Map<String, dynamic> json) {
+    return SellerPickupAddressModel(
+      name: json['name']?.toString() ?? '',
+      phone: json['phone']?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
+      latitude: (json['latitude'] as num?)?.toDouble() ?? 0,
+      longitude: (json['longitude'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
 class UpdateProfileRequestModel {
   final String fullName;
   final String phone;

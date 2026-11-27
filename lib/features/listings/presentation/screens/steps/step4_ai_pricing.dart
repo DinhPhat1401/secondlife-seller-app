@@ -57,7 +57,9 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: hasValuationCredits ? AppColors.infoLight : AppColors.warningLight,
+              color: hasValuationCredits
+                  ? AppColors.infoLight
+                  : AppColors.warningLight,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: hasValuationCredits ? AppColors.info : AppColors.warning,
@@ -67,8 +69,12 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
             child: Row(
               children: [
                 Icon(
-                  hasValuationCredits ? Icons.auto_awesome : Icons.warning_amber_rounded,
-                  color: hasValuationCredits ? AppColors.info : AppColors.warning,
+                  hasValuationCredits
+                      ? Icons.auto_awesome
+                      : Icons.warning_amber_rounded,
+                  color: hasValuationCredits
+                      ? AppColors.info
+                      : AppColors.warning,
                   size: 24,
                 ),
                 const SizedBox(width: 12),
@@ -78,13 +84,19 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                     children: [
                       Text(
                         'Số dư: ${creditState.balance.valuationCredits} lượt định giá AI',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
                       ),
                       Text(
                         hasValuationCredits
                             ? 'Mỗi lần chạy thuật toán định giá sẽ sử dụng 1 Valuation Credit.'
                             : 'Bạn đã hết lượt định giá AI. Vui lòng nạp thêm để tiếp tục.',
-                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -92,7 +104,10 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                 if (!hasValuationCredits)
                   TextButton(
                     onPressed: () => context.push('/credits/buy'),
-                    child: const Text('Mua thêm', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const Text(
+                      'Mua thêm',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
               ],
             ),
@@ -101,13 +116,23 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
 
           // Run AI Estimation Button
           SlButton(
-            text: est == null ? 'Chạy Định Giá AI Thị Trường (-1 Credit)' : 'Định Giá Lại (-1 Credit)',
-            icon: const Icon(Icons.psychology_outlined, color: Colors.white, size: 20),
+            text: est == null
+                ? 'Chạy Định Giá AI Thị Trường (-1 Credit)'
+                : 'Định Giá Lại (-1 Credit)',
+            icon: const Icon(
+              Icons.psychology_outlined,
+              color: Colors.white,
+              size: 20,
+            ),
             isLoading: state.isLoading,
             onPressed: hasValuationCredits
                 ? () async {
-                    await ref.read(createListingNotifierProvider.notifier).estimatePrice();
-                    final updatedEst = ref.read(createListingNotifierProvider).priceEstimation;
+                    await ref
+                        .read(createListingNotifierProvider.notifier)
+                        .estimatePrice();
+                    final updatedEst = ref
+                        .read(createListingNotifierProvider)
+                        .priceEstimation;
                     if (updatedEst != null && updatedEst.estimatedPrice > 0) {
                       _applyPrice(updatedEst.estimatedPrice);
                     }
@@ -123,7 +148,9 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.3),
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: AppColors.primary.withValues(alpha: 0.06),
@@ -135,22 +162,35 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
                       const Text(
                         'Kết Quả Định Giá AI',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.successLight,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           'Độ tin cậy ${(est.confidence * 100).round()}%',
-                          style: const TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.success,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -163,7 +203,10 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                       children: [
                         const Text(
                           'Giá khuyến nghị thanh lý nhanh',
-                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -181,28 +224,59 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
 
                   // Min-Max Range
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
-                      Column(
-                        children: [
-                          const Text('Khoảng giá thấp', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                          const SizedBox(height: 2),
-                          Text(
-                            _currencyFormat.format(est.priceMin),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                        ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            const Text(
+                              'Khoảng giá thấp',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _currencyFormat.format(est.priceMin),
+                              textAlign: TextAlign.center,
+                              softWrap: true,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      const Icon(Icons.arrow_forward, size: 16, color: AppColors.textMuted),
-                      Column(
-                        children: [
-                          const Text('Khoảng giá cao', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                          const SizedBox(height: 2),
-                          Text(
-                            _currencyFormat.format(est.priceMax),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                        ],
+                      const Icon(
+                        Icons.arrow_forward,
+                        size: 16,
+                        color: AppColors.textMuted,
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            const Text(
+                              'Khoảng giá cao',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _currencyFormat.format(est.priceMax),
+                              textAlign: TextAlign.center,
+                              softWrap: true,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -217,7 +291,11 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                       ),
                       child: Text(
                         'Phân tích: ${est.reasoning}',
-                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                          height: 1.4,
+                        ),
                       ),
                     ),
                   ],
@@ -243,13 +321,46 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
             keyboardType: TextInputType.number,
             onChanged: (val) {
               final num = double.tryParse(val) ?? 0.0;
-              ref.read(createListingNotifierProvider.notifier).setUserPrice(num);
+              ref
+                  .read(createListingNotifierProvider.notifier)
+                  .setUserPrice(num);
             },
           ),
           const SizedBox(height: 16),
 
-          // High-value threshold notice (>= 10,000,000 VND)
-          if (state.userPriceVnd >= 10000000)
+          if (!state.highValuePolicyLoaded)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.shade200),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline, color: Colors.amber),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.highValuePolicyLoadFailed
+                          ? 'Chưa tải được chính sách ngưỡng kiểm định từ máy chủ.'
+                          : 'Đang tải chính sách ngưỡng kiểm định từ máy chủ…',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref
+                        .read(createListingNotifierProvider.notifier)
+                        .loadHighValuePolicy(),
+                    child: const Text('Thử lại'),
+                  ),
+                ],
+              ),
+            ),
+          if (!state.highValuePolicyLoaded) const SizedBox(height: 12),
+
+          // High-value threshold notice (fetched from /api/v1/inspection/high-value-policy)
+          if (state.isHighValueListing)
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -260,20 +371,32 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.verified_outlined, size: 20, color: Colors.cyan.shade800),
+                  Icon(
+                    Icons.verified_outlined,
+                    size: 20,
+                    color: Colors.cyan.shade800,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Sản phẩm giá trị cao (từ 10.000.000đ trở lên):',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.cyan.shade900),
+                          'Sản phẩm giá trị cao (giá lớn hơn ${_currencyFormat.format(state.highValueThreshold)}):',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                            color: Colors.cyan.shade900,
+                          ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           'Bài đăng sẽ tự động chuyển sang quy trình Kiểm định chất lượng của Kỹ thuật viên (PENDING_INSPECTION) trước khi hiển thị công khai trên Sàn. Chưa trừ credit Đăng tin cho tới khi kiểm định đạt chuẩn.',
-                          style: TextStyle(fontSize: 11, color: Colors.cyan.shade900, height: 1.35),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.cyan.shade900,
+                            height: 1.35,
+                          ),
                         ),
                       ],
                     ),
@@ -286,18 +409,31 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
           // Next Step Button (to Step 5)
           SlButton(
             text: 'Tiếp Tục: Sang Bước 5 (Xem Lại & Gửi Đăng Bài)',
-            icon: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
-            onPressed: () {
-              final price = double.tryParse(_priceController.text) ?? 0.0;
-              if (price <= 0) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Vui lòng nhập giá bán lớn hơn 0'), backgroundColor: AppColors.error),
-                );
-                return;
-              }
-              ref.read(createListingNotifierProvider.notifier).setUserPrice(price);
-              ref.read(createListingNotifierProvider.notifier).goToStep(4);
-            },
+            icon: const Icon(
+              Icons.arrow_forward_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+            onPressed: state.highValuePolicyLoaded
+                ? () {
+                    final price = double.tryParse(_priceController.text) ?? 0.0;
+                    if (price <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Vui lòng nhập giá bán lớn hơn 0'),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
+                      return;
+                    }
+                    ref
+                        .read(createListingNotifierProvider.notifier)
+                        .setUserPrice(price);
+                    ref
+                        .read(createListingNotifierProvider.notifier)
+                        .goToStep(4);
+                  }
+                : null,
           ),
         ],
       ),

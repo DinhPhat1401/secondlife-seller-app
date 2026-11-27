@@ -31,12 +31,15 @@ String? _parseSystemPayloadToPreview(Map parsed) {
   if (type == 'INSPECTION_PROPOSAL') {
     final method = parsed['method']?.toString().toUpperCase();
     final methodLabel = method == 'AT_HOME' ? 'tại nhà' : 'tại Hub';
+    final buyerPct = (parsed['buyerFeePercent'] as num?)?.toInt();
     final feeSplit = (parsed['feeSplit'] ?? parsed['feePayer'])?.toString().toUpperCase();
-    final splitLabel = (feeSplit == 'BUYER_100' || feeSplit == 'BUYER_PAYS')
-        ? 'Người mua chịu 100%'
-        : (feeSplit == 'SELLER_100' || feeSplit == 'SELLER_PAYS')
-            ? 'Người bán chịu 100%'
-            : 'Chia đôi 50/50';
+    final splitLabel = buyerPct != null
+        ? 'Người mua $buyerPct% / Người bán ${100 - buyerPct}%'
+        : (feeSplit == 'BUYER_100' || feeSplit == 'BUYER_PAYS')
+            ? 'Người mua chịu 100%'
+            : (feeSplit == 'SELLER_100' || feeSplit == 'SELLER_PAYS')
+                ? 'Người bán chịu 100%'
+                : 'Chia đôi 50/50';
 
     final fee = (parsed['estimatedFeeVnd'] ??
             parsed['totalAtCenterFee'] ??

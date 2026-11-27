@@ -8,6 +8,7 @@ import '../../auth/presentation/auth_providers.dart';
 import '../../credits/presentation/credit_providers.dart';
 import '../../listings/domain/post_models.dart';
 import '../../listings/presentation/seller_listings_providers.dart';
+import '../../listings/presentation/create_listing_providers.dart';
 import '../../notifications/presentation/notification_providers.dart';
 import '../../orders/domain/order_models.dart';
 import '../../orders/presentation/order_providers.dart';
@@ -424,16 +425,20 @@ class DashboardTab extends ConsumerWidget {
                             const SizedBox(height: 8),
                             Row(
                               children: [
-                                Text(
-                                  hideBalance
-                                      ? '•••••••• đ'
-                                      : currencyFormatter.format(
-                                          walletState.wallet?.balance ?? 0.0,
-                                        ),
-                                  style: const TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.textPrimary,
+                                Flexible(
+                                  child: Text(
+                                    hideBalance
+                                        ? '•••••••• đ'
+                                        : currencyFormatter.format(
+                                            walletState.wallet?.balance ?? 0.0,
+                                          ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.textPrimary,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -774,7 +779,10 @@ class DashboardTab extends ConsumerWidget {
                     Icons.chevron_right_rounded,
                     color: AppColors.textMuted,
                   ),
-                  onTap: () => context.push('/create-listing'),
+                  onTap: () {
+                    ref.read(createListingNotifierProvider.notifier).reset();
+                    context.push('/create-listing');
+                  },
                 ),
                 const SizedBox(height: 8),
                 ListTile(

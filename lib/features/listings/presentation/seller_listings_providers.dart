@@ -52,6 +52,10 @@ class SellerListingsState {
         switch (selectedStatus) {
           case 'ACTIVE':
             return item.status == ListingStatus.active;
+          case 'PENDING_INSPECTION':
+            return item.status == ListingStatus.pendingInspection;
+          case 'READY_TO_PUBLISH':
+            return item.status == ListingStatus.readyToPublish;
           case 'PENDING':
             return item.status == ListingStatus.pending;
           case 'RESERVED':
@@ -117,7 +121,8 @@ class SellerListingsNotifier extends Notifier<SellerListingsState> {
     try {
       await _repository.boostListing(postId);
       state = state.copyWith(
-        actionSuccessMessage: 'Đã đẩy tin thành công! Tin đăng được ưu tiên tiếp cận người mua.',
+        actionSuccessMessage:
+            'Đã đẩy tin thành công! Tin đăng được ưu tiên tiếp cận người mua.',
       );
       await loadListings();
       return true;
@@ -138,9 +143,60 @@ class SellerListingsNotifier extends Notifier<SellerListingsState> {
       return false;
     }
   }
+
+  Future<bool> updateShippingPackage({
+    required String postId,
+    required int weightGrams,
+    required int lengthCm,
+    required int widthCm,
+    required int heightCm,
+  }) async {
+    try {
+      await _repository.updateShippingPackage(
+        postId: postId,
+        weightGrams: weightGrams,
+        lengthCm: lengthCm,
+        widthCm: widthCm,
+        heightCm: heightCm,
+      );
+      await loadListings();
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> publishInspectedPost(String postId) async {
+    try {
+      await _repository.publishInspectedPost(postId);
+      await loadListings();
+      state = state.copyWith(
+        actionSuccessMessage: 'Đã đăng bán sản phẩm.',
+        errorMessage: null,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> deleteDraft(String postId) async {
+    try {
+      await _repository.deleteDraft(postId);
+      state = state.copyWith(
+        listings: state.listings.where((item) => item.id != postId).toList(),
+        actionSuccessMessage: 'Đã xóa bản nháp.',
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 final sellerListingsNotifierProvider =
     NotifierProvider<SellerListingsNotifier, SellerListingsState>(
-  SellerListingsNotifier.new,
-);
+      SellerListingsNotifier.new,
+    );

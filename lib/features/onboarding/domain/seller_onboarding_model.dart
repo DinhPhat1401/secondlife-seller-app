@@ -39,7 +39,8 @@ class SellerOnboardingModel {
   final PickupAddressModel? pickupAddress;
   final bool emailVerified;
   final bool canStartEkyc;
-  final String nextStep; // SHOP_INFORMATION, EMAIL_VERIFICATION, EKYC, COMPLETED
+  final String
+  nextStep; // SHOP_INFORMATION, EMAIL_VERIFICATION, EKYC, COMPLETED
 
   SellerOnboardingModel({
     this.shopName,
@@ -57,7 +58,9 @@ class SellerOnboardingModel {
       email: json['email'],
       phone: json['phone'],
       pickupAddress: json['pickupAddress'] != null
-          ? PickupAddressModel.fromJson(json['pickupAddress'] as Map<String, dynamic>)
+          ? PickupAddressModel.fromJson(
+              json['pickupAddress'] as Map<String, dynamic>,
+            )
           : null,
       emailVerified: json['emailVerified'] as bool? ?? false,
       canStartEkyc: json['canStartEkyc'] as bool? ?? false,
@@ -71,6 +74,22 @@ class SellerOnboardingModel {
     'phone': phone,
     if (pickupAddress != null) 'pickupAddress': pickupAddress!.toJson(),
   };
+}
+
+class SellerOnboardingEmailOtpModel {
+  final DateTime? expiresAt;
+  final DateTime? resendAvailableAt;
+
+  const SellerOnboardingEmailOtpModel({this.expiresAt, this.resendAvailableAt});
+
+  factory SellerOnboardingEmailOtpModel.fromJson(Map<String, dynamic> json) {
+    return SellerOnboardingEmailOtpModel(
+      expiresAt: DateTime.tryParse(json['expiresAt']?.toString() ?? ''),
+      resendAvailableAt: DateTime.tryParse(
+        json['resendAvailableAt']?.toString() ?? '',
+      ),
+    );
+  }
 }
 
 class ReverseGeocodeResult {

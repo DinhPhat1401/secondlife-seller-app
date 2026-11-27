@@ -24,12 +24,14 @@ class SellerOrdersScreen extends ConsumerStatefulWidget {
 class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final _searchController = TextEditingController();
   final _currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
   late int _mainModeIndex; // 0: Đơn hàng, 1: Đơn kiểm định
 
   final List<({String label, OrderStatus? status})> _tabs = [
     (label: 'Tất cả', status: null),
     (label: 'Chờ xử lý', status: OrderStatus.pending),
+    (label: 'Đã xác nhận', status: OrderStatus.confirmed),
     (label: 'Chờ Buyer (6h)', status: OrderStatus.pendingFinalPayment),
     (label: 'Đang giao', status: OrderStatus.shipping),
     (label: 'Hoàn tất', status: OrderStatus.delivered),
@@ -46,7 +48,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
         final selectedTab = _tabs[_tabController.index];
         ref
             .read(orderListNotifierProvider.notifier)
-            .loadOrders(status: selectedTab.status);
+            .loadOrders(
+              status: selectedTab.status,
+              query: _searchController.text.trim(),
+            );
       }
     });
   }
@@ -54,62 +59,101 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
   void _showCancelDialog(BuildContext context, String orderId) {
-    final reasonController = TextEditingController();
+    String selectedReasonCode = 'SELLER_OUT_OF_STOCK';
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Hủy Đơn Hàng'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Bạn có chắc chắn muốn hủy đơn hàng này? Tiền ký quỹ sẽ được hoàn trả 100% cho người mua.',
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text('Hủy Đơn Hàng'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Chọn lý do hủy đơn theo quy định. Tiền ký quỹ sẽ được hoàn trả 100% cho người mua và điểm uy tín có thể bị ảnh hưởng.',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              RadioGroup<String>(
+                groupValue: selectedReasonCode,
+                onChanged: (v) {
+                  if (v != null) setDialogState(() => selectedReasonCode = v);
+                },
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      value: 'SELLER_OUT_OF_STOCK',
+                      activeColor: AppColors.error,
+                      title: Text(
+                        'Hết hàng / Không còn thiết bị',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      value: 'SELLER_CANNOT_FULFILL',
+                      activeColor: AppColors.error,
+                      title: Text(
+                        'Không thể đáp ứng / bàn giao đơn',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: const Text('Không'),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonController,
-              decoration: const InputDecoration(
-                hintText: 'Nhập lý do hủy (hết hàng, người mua đổi ý)...',
-                hintStyle: TextStyle(fontSize: 12),
-                border: OutlineInputBorder(),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: () async {
+                Navigator.pop(dialogCtx);
+                final success = await ref
+                    .read(orderListNotifierProvider.notifier)
+                    .cancelOrder(orderId, selectedReasonCode);
+                if (mounted) {
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        success
+                            ? 'Đã hủy đơn hàng thành công'
+                            : (ref.read(orderListNotifierProvider).errorMessage ??
+                                  'Lỗi khi hủy đơn hàng'),
+                      ),
+                      backgroundColor: success
+                          ? AppColors.success
+                          : AppColors.error,
+                    ),
+                  );
+                }
+              },
+              child: const Text(
+                'Xác nhận hủy',
+                style: TextStyle(color: Colors.white),
               ),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Không'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () async {
-              Navigator.pop(context);
-              final success = await ref
-                  .read(orderListNotifierProvider.notifier)
-                  .cancelOrder(orderId, reasonController.text.trim());
-              if (context.mounted && !success) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Lỗi khi hủy đơn hàng'),
-                    backgroundColor: AppColors.error,
-                  ),
-                );
-              }
-            },
-            child: const Text(
-              'Xác nhận hủy',
-              style: TextStyle(color: Colors.white),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -120,7 +164,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   ) {
     bool consentZin = false;
     final reasonCtrl = TextEditingController();
-    String counterFeePayer = 'SPLIT_50_50';
+    int counterBuyerFeePercent = order.buyerFeePercent ?? 50;
 
     showDialog(
       context: context,
@@ -128,7 +172,12 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
         builder: (ctx, setDialogState) {
           String title = 'Phê Duyệt Kiểm Định';
           if (action == 'REJECT') title = 'Từ Chối Kiểm Định';
-          if (action == 'COUNTER') title = 'Đề Xuất Chia Lại Phí';
+          if (action == 'COUNTER') title = 'Đề Xuất Tỷ Lệ Chia Phí';
+
+          final sellerPct = 100 - counterBuyerFeePercent;
+          final derivedFeePayer = counterBuyerFeePercent >= 100
+              ? 'BUYER_PAYS'
+              : (counterBuyerFeePercent <= 0 ? 'SELLER_PAYS' : 'SPLIT_50_50');
 
           return AlertDialog(
             shape: RoundedRectangleBorder(
@@ -184,35 +233,70 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     ),
                   ] else if (action == 'COUNTER') ...[
                     const Text(
-                      'Chọn phương án chia phí bạn muốn đề xuất lại cho người mua:',
+                      'Chọn tỷ lệ chia phí kiểm định bạn muốn đề xuất lại cho người mua:',
                       style: TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,
                       ),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      value: counterFeePayer,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border),
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'BUYER_PAYS',
-                          child: Text('Người mua chịu 100%'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'SPLIT_50_50',
-                          child: Text('Chia đều 50 / 50'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'SELLER_PAYS',
-                          child: Text('Người bán chịu 100%'),
-                        ),
-                      ],
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Người mua: $counterBuyerFeePercent%',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          Text(
+                            'Bạn chịu: $sellerPct%',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Slider(
+                      value: counterBuyerFeePercent.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 20,
+                      label: '$counterBuyerFeePercent%',
+                      activeColor: AppColors.primary,
                       onChanged: (val) => setDialogState(
-                        () => counterFeePayer = val ?? 'SPLIT_50_50',
+                        () => counterBuyerFeePercent = val.round(),
                       ),
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [100, 70, 50, 30, 0].map((pct) {
+                        final selected = counterBuyerFeePercent == pct;
+                        return ChoiceChip(
+                          label: Text(
+                            pct == 100
+                                ? 'Buyer 100%'
+                                : (pct == 0 ? 'Seller 100%' : 'B $pct / S ${100 - pct}'),
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          selected: selected,
+                          onSelected: (_) =>
+                              setDialogState(() => counterBuyerFeePercent = pct),
+                        );
+                      }).toList(),
                     ),
                   ],
                 ],
@@ -248,6 +332,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     );
                     return;
                   }
+                  final rejectionText = reasonCtrl.text.trim();
                   Navigator.pop(ctx);
                   final ok = await ref
                       .read(orderListNotifierProvider.notifier)
@@ -255,18 +340,24 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         order.id,
                         action: action,
                         sellerConsentZin: action == 'ACCEPT' ? true : null,
-                        rejectionReason: action == 'REJECT'
-                            ? reasonCtrl.text.trim()
-                            : null,
-                        counterFeePayer: action == 'COUNTER'
-                            ? counterFeePayer
-                            : null,
+                        rejectionReason:
+                            action == 'REJECT' ? rejectionText : null,
+                        counterFeePayer:
+                            action == 'COUNTER' ? derivedFeePayer : null,
+                        counterBuyerFeePercent:
+                            action == 'COUNTER' ? counterBuyerFeePercent : null,
                       );
-                  if (mounted && ok) {
+                  if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Đã cập nhật phản hồi kiểm định'),
-                        backgroundColor: AppColors.success,
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'Đã cập nhật phản hồi kiểm định'
+                              : (ref.read(orderListNotifierProvider).errorMessage ??
+                                    'Không thể cập nhật phản hồi'),
+                        ),
+                        backgroundColor:
+                            ok ? AppColors.success : AppColors.error,
                       ),
                     );
                   }
@@ -280,7 +371,188 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           );
         },
       ),
-    );
+    ).whenComplete(reasonCtrl.dispose);
+  }
+
+  void _showScheduleAppointmentDialog(SellerInspectionOrderModel order) {
+    DateTime selectedDate =
+        order.appointmentScheduledAt?.toLocal() ??
+        DateTime.now().add(const Duration(days: 1));
+    if (selectedDate.isBefore(DateTime.now())) {
+      selectedDate = DateTime.now().add(const Duration(days: 1));
+    }
+    String selectedShift =
+        (order.appointmentShift?.toUpperCase() == 'AFTERNOON')
+        ? 'AFTERNOON'
+        : 'MORNING';
+    final noteCtrl = TextEditingController(text: order.appointmentNote ?? '');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            'Đặt Lịch Hẹn KTV Tại Nhà',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Chọn ngày và ca thuận tiện để Kỹ thuật viên đến kiểm định thiết bị tại địa chỉ của bạn:',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: selectedDate.isBefore(now)
+                          ? now.add(const Duration(days: 1))
+                          : selectedDate,
+                      firstDate: now,
+                      lastDate: now.add(const Duration(days: 14)),
+                    );
+                    if (picked != null) {
+                      setDialogState(() => selectedDate = picked);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: AppColors.border),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            DateFormat('dd/MM/yyyy').format(selectedDate),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        const Text(
+                          'Đổi ngày',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Chọn ca kiểm định *',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Ca sáng (08:30 - 12:00)'),
+                      selected: selectedShift == 'MORNING',
+                      onSelected: (_) =>
+                          setDialogState(() => selectedShift = 'MORNING'),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Ca chiều (13:30 - 17:30)'),
+                      selected: selectedShift == 'AFTERNOON',
+                      onSelected: (_) =>
+                          setDialogState(() => selectedShift = 'AFTERNOON'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Ghi chú cho KTV (tuỳ chọn)',
+                    hintText: 'VD: Gọi trước 30 phút, gửi xe hầm B1...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+              ),
+              onPressed: () async {
+                final scheduledAt = DateTime(
+                  selectedDate.year,
+                  selectedDate.month,
+                  selectedDate.day,
+                  selectedShift == 'MORNING' ? 9 : 14,
+                  0,
+                );
+                final note = noteCtrl.text.trim();
+                Navigator.pop(ctx);
+                final ok = await ref
+                    .read(orderListNotifierProvider.notifier)
+                    .scheduleAppointment(
+                      order.id,
+                      scheduledAt: scheduledAt,
+                      shift: selectedShift,
+                      note: note.isNotEmpty ? note : null,
+                    );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? 'Đã gửi lịch hẹn kiểm định tại nhà thành công'
+                            : (ref.read(orderListNotifierProvider).errorMessage ??
+                                  'Không thể đặt lịch hẹn'),
+                      ),
+                      backgroundColor:
+                          ok ? AppColors.success : AppColors.error,
+                    ),
+                  );
+                }
+              },
+              child: const Text(
+                'Xác nhận đặt lịch',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ).whenComplete(noteCtrl.dispose);
   }
 
   void _showHomeCheckInCodeSheet(SellerInspectionOrderModel order) async {
@@ -347,7 +619,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           .read(orderListNotifierProvider.notifier)
                           .fetchHomeCheckInCode(order.id);
                       if (generated == null && ctx.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        ScaffoldMessenger.of(ctx).showSnackBar(
                           const SnackBar(
                             content: Text('Không thể lấy mã check-in'),
                             backgroundColor: AppColors.error,
@@ -548,7 +820,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           ),
         ],
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(_mainModeIndex == 0 ? 98 : 50),
+          preferredSize: Size.fromHeight(_mainModeIndex == 0 ? 148 : 50),
           child: Column(
             children: [
               Container(
@@ -623,7 +895,59 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   ],
                 ),
               ),
-              if (_mainModeIndex == 0)
+              if (_mainModeIndex == 0) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: SizedBox(
+                    height: 38,
+                    child: TextField(
+                      controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (val) {
+                        final selectedTab = _tabs[_tabController.index];
+                        ref
+                            .read(orderListNotifierProvider.notifier)
+                            .loadOrders(
+                              status: selectedTab.status,
+                              query: val.trim(),
+                            );
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'Tìm theo mã đơn, sản phẩm, người mua...',
+                        hintStyle: const TextStyle(fontSize: 12),
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        suffixIcon: _searchController.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() {});
+                                  final selectedTab =
+                                      _tabs[_tabController.index];
+                                  ref
+                                      .read(orderListNotifierProvider.notifier)
+                                      .loadOrders(
+                                        status: selectedTab.status,
+                                        query: '',
+                                      );
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: AppColors.surface,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 0,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                ),
                 TabBar(
                   controller: _tabController,
                   isScrollable: true,
@@ -633,6 +957,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   indicatorWeight: 3,
                   tabs: _tabs.map((t) => Tab(text: t.label)).toList(),
                 ),
+              ],
             ],
           ),
         ),
@@ -839,9 +1164,11 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Phí sàn',
-                      style: TextStyle(
+                    Text(
+                      order.commissionPreview != null
+                          ? 'Phí sàn (${(order.commissionPreview!.rate * 100).toStringAsFixed(0)}%)'
+                          : 'Phí sàn',
+                      style: const TextStyle(
                         fontSize: 10,
                         color: AppColors.textSecondary,
                       ),
@@ -965,11 +1292,47 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             ),
           ],
 
+          if (order.orderReturn != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.warningLight,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.warning.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.assignment_return_outlined,
+                    size: 18,
+                    color: Color(0xFFB45309),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Hoàn hàng tranh chấp${order.orderReturn!.orderCode != null ? ' • Mã ${order.orderReturn!.orderCode}' : ''}${order.orderReturn!.shipmentStatus != null ? ' (${order.orderReturn!.shipmentStatus})' : ''}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF92400E),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           const SizedBox(height: 14),
 
           // Action Buttons
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.end,
             children: [
               if (order.hasInspection) ...[
                 OutlinedButton.icon(
@@ -993,9 +1356,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     );
                   },
                 ),
-                const SizedBox(width: 8),
               ],
-              if (order.status == OrderStatus.pending) ...[
+              if (order.status == OrderStatus.pending ||
+                  order.status == OrderStatus.confirmed)
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.error,
@@ -1008,7 +1371,92 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   onPressed: () => _showCancelDialog(context, order.id),
                   child: const Text('Hủy Đơn', style: TextStyle(fontSize: 12)),
                 ),
-                const SizedBox(width: 8),
+              if (order.canSellerConfirm)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.check_circle_outline,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                  label: const Text(
+                    'Xác Nhận Đơn',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                  onPressed: () async {
+                    final ok = await ref
+                        .read(orderListNotifierProvider.notifier)
+                        .confirmOrder(order.id);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Đã xác nhận đơn hàng'
+                                : (ref.read(orderListNotifierProvider).errorMessage ??
+                                      'Không thể xác nhận đơn hàng'),
+                          ),
+                          backgroundColor:
+                              ok ? AppColors.success : AppColors.error,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              if (order.canMarkReadyForPickup)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0D9488),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.inventory_2_outlined,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                  label: const Text(
+                    'Sẵn Sàng Giao',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                  onPressed: () async {
+                    final ok = await ref
+                        .read(orderListNotifierProvider.notifier)
+                        .readyForPickup(order.id);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Đã báo sẵn sàng lấy hàng cho đơn vị vận chuyển'
+                                : (ref.read(orderListNotifierProvider).errorMessage ??
+                                      'Không thể cập nhật trạng thái sẵn sàng giao'),
+                          ),
+                          backgroundColor:
+                              ok ? AppColors.success : AppColors.error,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              if (order.status == OrderStatus.confirmed &&
+                  order.sellerReadyAt != null)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
@@ -1046,8 +1494,8 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     }
                   },
                 ),
-              ] else if (order.status == OrderStatus.shipping ||
-                  order.status == OrderStatus.delivered) ...[
+              if (order.status == OrderStatus.shipping ||
+                  order.status == OrderStatus.delivered)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF3B82F6),
@@ -1074,7 +1522,6 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     context.push('/shipments/$shipmentId/tracking');
                   },
                 ),
-              ],
             ],
           ),
         ],
@@ -1177,11 +1624,42 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'KĐ #${order.id.length > 8 ? order.id.substring(0, 8) : order.id}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'KĐ #${order.id.length > 8 ? order.id.substring(0, 8) : order.id}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    if (order.isPreListing)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFEFF),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: const Color(0xFF0E7490).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: const Text(
+                          'GIÁ TRỊ CAO',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF0E7490),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               _buildInspectionStatusBadge(order.status),
@@ -1585,6 +2063,190 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             ),
           ],
 
+          // AT_HOME Appointment Status / Counter / Rejection Banners
+          if (order.isAtHome && order.appointmentScheduledAt != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.infoLight,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.info.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.event_available_outlined,
+                    size: 18,
+                    color: AppColors.info,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Lịch hẹn KTV: ${DateFormat('dd/MM/yyyy').format(order.appointmentScheduledAt!.toLocal())}${order.appointmentShiftLabel.isNotEmpty ? ' • ${order.appointmentShiftLabel}' : ''}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        if (order.appointmentNote != null &&
+                            order.appointmentNote!.isNotEmpty)
+                          Text(
+                            'Ghi chú: ${order.appointmentNote}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (order.hasCounterAppointment) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDBA74)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.schedule_send_outlined,
+                        size: 16,
+                        color: Color(0xFFC2410C),
+                      ),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Trung tâm đề xuất đổi lịch hẹn kiểm định',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF9A3412),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Lịch mới: ${DateFormat('dd/MM/yyyy').format(order.counterScheduledAt!.toLocal())}${order.counterShift != null ? ' • ${order.counterShift == 'MORNING' ? 'Ca sáng (08:30 - 12:00)' : 'Ca chiều (13:30 - 17:30)'}' : ''}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF9A3412),
+                    ),
+                  ),
+                  if (order.counterNote != null &&
+                      order.counterNote!.isNotEmpty)
+                    Text(
+                      'Ghi chú: ${order.counterNote}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF7C2D12),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () async {
+                          final ok = await ref
+                              .read(orderListNotifierProvider.notifier)
+                              .acceptAppointmentCounter(order.id);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ok
+                                      ? 'Đã đồng ý lịch hẹn mới'
+                                      : (ref.read(orderListNotifierProvider).errorMessage ??
+                                            'Không thể chấp nhận lịch mới'),
+                                ),
+                                backgroundColor:
+                                    ok ? AppColors.success : AppColors.error,
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text(
+                          'Đồng Ý Lịch Mới',
+                          style: TextStyle(fontSize: 12, color: Colors.white),
+                        ),
+                      ),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => _showScheduleAppointmentDialog(order),
+                        child: const Text(
+                          'Đặt Lại Lịch Khác',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (order.isAppointmentRejected) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.errorLight,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.event_busy_outlined,
+                    size: 18,
+                    color: AppColors.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Lịch hẹn trước đó bị từ chối${order.appointmentRejectionReason != null && order.appointmentRejectionReason!.isNotEmpty ? ': ${order.appointmentRejectionReason}' : ''}. Vui lòng chọn ngày/ca khác.',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           // Action Buttons
           const SizedBox(height: 14),
           Wrap(
@@ -1643,16 +2305,44 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   onPressed: () async {
                     final ok = await ref
                         .read(orderListNotifierProvider.notifier)
-                        .payInspectionFee(order.id);
-                    if (mounted && ok) {
+                        .payInspectionFee(
+                          order.id,
+                          preListingQuoteId: order.preListingQuoteId,
+                        );
+                    if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Đã nộp phí kiểm định thành công'),
-                          backgroundColor: AppColors.success,
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Đã nộp phí kiểm định thành công'
+                                : (ref.read(orderListNotifierProvider).errorMessage ??
+                                      'Nộp phí kiểm định thất bại'),
+                          ),
+                          backgroundColor:
+                              ok ? AppColors.success : AppColors.error,
                         ),
                       );
                     }
                   },
+                ),
+              ],
+              if (order.canScheduleAppointment) ...[
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0E7490),
+                  ),
+                  icon: const Icon(
+                    Icons.calendar_month_outlined,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  label: Text(
+                    order.isAppointmentRejected
+                        ? 'Đặt Lại Lịch KTV'
+                        : 'Đặt Lịch Hẹn KTV',
+                    style: const TextStyle(fontSize: 12, color: Colors.white),
+                  ),
+                  onPressed: () => _showScheduleAppointmentDialog(order),
                 ),
               ],
               if (order.canRequestHomeCheckInCode) ...[
@@ -1666,6 +2356,57 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                 ),
               ],
               if (order.canSellerAppeal) ...[
+                OutlinedButton(
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Chấp Nhận Kết Quả Không Đạt'),
+                        content: const Text(
+                          'Xác nhận chấp nhận kết quả kiểm định FAILED để sớm hoàn trả thiết bị về cho bạn và bỏ qua thời gian chờ khiếu nại 24h?',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Hủy'),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                            ),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text(
+                              'Chấp nhận',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true) {
+                      final ok = await ref
+                          .read(orderListNotifierProvider.notifier)
+                          .acceptFailedInspection(order.id);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ok
+                                  ? 'Đã xác nhận chấp nhận kết quả kiểm định'
+                                  : 'Không thể cập nhật trạng thái',
+                            ),
+                            backgroundColor:
+                                ok ? AppColors.success : AppColors.error,
+                          ),
+                        );
+                      }
+                    }
+                  },
+                  child: const Text(
+                    'Chấp Nhận Kết Quả',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFF59E0B),

@@ -10,9 +10,46 @@ class OrderRepository {
 
   Future<PageResponse<SellerOrderModel>> getSellerOrders({
     OrderStatus? status,
+    String query = '',
     int page = 0,
     int size = 20,
   }) async {
+    try {
+      final feedRes = await client.get<Map<String, dynamic>>(
+        ApiEndpoints.ordersFeed,
+        queryParameters: {
+          'perspective': 'seller',
+          'filter': 'all',
+          'q': query.trim(),
+          'page': page,
+          'size': size,
+        },
+      );
+      final raw = feedRes.data;
+      final data = raw?['data'] ?? raw;
+      if (data is Map<String, dynamic> && data['items'] is List) {
+        final rawItems = data['items'] as List;
+        var items = rawItems
+            .whereType<Map<String, dynamic>>()
+            .where((e) => e['order'] is Map<String, dynamic>)
+            .map(SellerOrderModel.fromFeedItem)
+            .toList();
+        if (status != null && status != OrderStatus.unknown) {
+          items = items.where((o) => o.status == status).toList();
+        }
+        return PageResponse<SellerOrderModel>(
+          items: items,
+          page: page,
+          size: size,
+          totalElements: (data['totalElements'] as num?)?.toInt() ?? items.length,
+          totalPages: (data['totalPages'] as num?)?.toInt() ?? 1,
+          isLast: data['last'] == true || items.length < size,
+        );
+      }
+    } catch (_) {
+      // Fallback to legacy /api/v1/orders/seller below
+    }
+
     final queryParams = <String, dynamic>{
       'page': page,
       'size': size,
@@ -32,19 +69,39 @@ class OrderRepository {
     );
   }
 
+  /// PUT /api/v1/orders/{orderId}/confirm
+  Future<void> confirmOrder(String orderId) async {
+    await client.put<Map<String, dynamic>>(ApiEndpoints.orderConfirm(orderId));
+  }
+
+  /// PUT /api/v1/orders/{orderId}/ready-for-pickup
+  Future<void> readyForPickup(String orderId) async {
+    await client.put<Map<String, dynamic>>(
+      ApiEndpoints.orderReadyForPickup(orderId),
+    );
+  }
+
   Future<SellerOrderModel> markAsShipped(String orderId) async {
     final response = await client.put<Map<String, dynamic>>(
       '/api/v1/orders/$orderId/shipped',
     );
-    return SellerOrderModel.fromJson(response.data!);
+    final payload = response.data?['data'] ?? response.data!;
+    return SellerOrderModel.fromJson(payload as Map<String, dynamic>);
   }
 
-  Future<SellerOrderModel> cancelOrder(String orderId, [String? reason]) async {
+  Future<SellerOrderModel> cancelOrder(
+    String orderId, [
+    String reasonCode = 'SELLER_CANNOT_FULFILL',
+  ]) async {
+    final normalized = reasonCode == 'SELLER_OUT_OF_STOCK'
+        ? 'SELLER_OUT_OF_STOCK'
+        : 'SELLER_CANNOT_FULFILL';
     final response = await client.put<Map<String, dynamic>>(
       '/api/v1/orders/$orderId/cancel',
-      data: reason != null ? {'reason': reason} : null,
+      data: {'reasonCode': normalized, 'reason': normalized},
     );
-    return SellerOrderModel.fromJson(response.data!);
+    final payload = response.data?['data'] ?? response.data!;
+    return SellerOrderModel.fromJson(payload as Map<String, dynamic>);
   }
 
   Future<Map<String, dynamic>> getCommission(String orderId) async {
@@ -76,7 +133,9 @@ class OrderRepository {
     );
   }
 
-  Future<SellerInspectionOrderModel> getInspectionOrderDetail(String orderId) async {
+  Future<SellerInspectionOrderModel> getInspectionOrderDetail(
+    String orderId,
+  ) async {
     final response = await client.get<Map<String, dynamic>>(
       ApiEndpoints.inspectionOrder(orderId),
     );
@@ -90,14 +149,17 @@ class OrderRepository {
     bool? sellerConsentZin,
     String? rejectionReason,
     String? counterFeePayer,
+    int? counterBuyerFeePercent,
     String? counterOrderType,
   }) async {
     final body = <String, dynamic>{
       'action': action,
-      if (sellerConsentZin != null) 'sellerConsentZin': sellerConsentZin,
-      if (rejectionReason != null && rejectionReason.isNotEmpty) 'rejectionReason': rejectionReason,
-      if (counterFeePayer != null) 'counterFeePayer': counterFeePayer,
-      if (counterOrderType != null) 'counterOrderType': counterOrderType,
+      'sellerConsentZin': ?sellerConsentZin,
+      if (rejectionReason != null && rejectionReason.isNotEmpty)
+        'rejectionReason': rejectionReason,
+      'counterFeePayer': ?counterFeePayer,
+      'counterBuyerFeePercent': ?counterBuyerFeePercent,
+      'counterOrderType': ?counterOrderType,
     };
     final response = await client.post<Map<String, dynamic>>(
       ApiEndpoints.inspectionRespond(orderId),
@@ -107,15 +169,54 @@ class OrderRepository {
     return SellerInspectionOrderModel.fromJson(payload as Map<String, dynamic>);
   }
 
-  Future<SellerInspectionOrderModel> payInspectionFee(String orderId) async {
+  Future<SellerInspectionOrderModel> payInspectionFee(
+    String orderId, {
+    String? preListingQuoteId,
+  }) async {
     final response = await client.post<Map<String, dynamic>>(
       ApiEndpoints.inspectionPayFee(orderId),
+      queryParameters: {
+        if (preListingQuoteId != null && preListingQuoteId.isNotEmpty)
+          'preListingQuoteId': preListingQuoteId,
+      },
     );
     final payload = response.data?['data'] ?? response.data!;
     return SellerInspectionOrderModel.fromJson(payload as Map<String, dynamic>);
   }
 
-  Future<Map<String, dynamic>> getOrCreateHomeCheckInCode(String orderId) async {
+  /// POST /api/v1/inspector/orders/{orderId}/schedule (SELLER role)
+  Future<SellerInspectionOrderModel> scheduleAppointment(
+    String orderId, {
+    required DateTime scheduledAt,
+    required String shift, // MORNING | AFTERNOON
+    String? note,
+  }) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.inspectionSchedule(orderId),
+      data: {
+        'scheduledAt': scheduledAt.toUtc().toIso8601String(),
+        'shift': shift,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+    final payload = response.data?['data'] ?? response.data!;
+    return SellerInspectionOrderModel.fromJson(payload as Map<String, dynamic>);
+  }
+
+  /// POST /api/v1/inspector/orders/{orderId}/appointment/accept-counter (SELLER role)
+  Future<SellerInspectionOrderModel> acceptAppointmentCounter(
+    String orderId,
+  ) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.inspectionAcceptCounterAppointment(orderId),
+    );
+    final payload = response.data?['data'] ?? response.data!;
+    return SellerInspectionOrderModel.fromJson(payload as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> getOrCreateHomeCheckInCode(
+    String orderId,
+  ) async {
     final response = await client.post<Map<String, dynamic>>(
       ApiEndpoints.inspectionCheckInCode(orderId),
     );
@@ -132,8 +233,10 @@ class OrderRepository {
   }) async {
     final body = <String, dynamic>{
       'reason': reason,
-      if (evidenceUrls != null && evidenceUrls.isNotEmpty) 'evidenceUrls': evidenceUrls,
-      if (contestedItemIds != null && contestedItemIds.isNotEmpty) 'contestedItemIds': contestedItemIds,
+      if (evidenceUrls != null && evidenceUrls.isNotEmpty)
+        'evidenceUrls': evidenceUrls,
+      if (contestedItemIds != null && contestedItemIds.isNotEmpty)
+        'contestedItemIds': contestedItemIds,
       if (note != null && note.isNotEmpty) 'note': note,
     };
     final response = await client.post<Map<String, dynamic>>(
@@ -144,7 +247,9 @@ class OrderRepository {
     return SellerInspectionOrderModel.fromJson(payload as Map<String, dynamic>);
   }
 
-  Future<SellerInspectionOrderModel> acceptFailedInspection(String orderId) async {
+  Future<SellerInspectionOrderModel> acceptFailedInspection(
+    String orderId,
+  ) async {
     final response = await client.post<Map<String, dynamic>>(
       ApiEndpoints.inspectionAcceptFailed(orderId),
     );

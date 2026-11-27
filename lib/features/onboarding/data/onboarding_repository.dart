@@ -49,16 +49,16 @@ class OnboardingRepository {
   }) async {
     final response = await client.post<Map<String, dynamic>>(
       ApiEndpoints.reverseGeocode,
-      data: {
-        'latitude': latitude,
-        'longitude': longitude,
-      },
+      data: {'latitude': latitude, 'longitude': longitude},
     );
     return ReverseGeocodeResult.fromJson(response.data!);
   }
 
-  Future<void> sendShopEmailOtp() async {
-    await client.post(ApiEndpoints.sellerOnboardingSendCode);
+  Future<SellerOnboardingEmailOtpModel> sendShopEmailOtp() async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.sellerOnboardingSendCode,
+    );
+    return SellerOnboardingEmailOtpModel.fromJson(response.data ?? const {});
   }
 
   Future<bool> verifyShopEmailOtp(String otp) async {
@@ -89,7 +89,8 @@ class OnboardingRepository {
     required String selfieUrl,
     String verificationType = 'CITIZEN_ID',
   }) async {
-    final clientSession = '${Platform.operatingSystem}_App_1.0_${DateTime.now().millisecondsSinceEpoch}';
+    final clientSession =
+        '${Platform.operatingSystem}_App_1.0_${DateTime.now().millisecondsSinceEpoch}';
     final token = const Uuid().v4();
 
     final response = await client.post<Map<String, dynamic>>(
@@ -114,7 +115,8 @@ class OnboardingRepository {
     required String documentBackUrl,
     String? selfieUrl,
   }) async {
-    final clientSession = '${Platform.operatingSystem}_Resubmit_1.0_${DateTime.now().millisecondsSinceEpoch}';
+    final clientSession =
+        '${Platform.operatingSystem}_Resubmit_1.0_${DateTime.now().millisecondsSinceEpoch}';
     final token = const Uuid().v4();
 
     final response = await client.post<Map<String, dynamic>>(

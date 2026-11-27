@@ -19,9 +19,11 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
     return PopScope(
       canPop: state.step == 0 || state.step == 3,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) {
+        if (!didPop && state.step > 0 && state.step < 3) {
           // Go back one step
-          ref.read(onboardingNotifierProvider.notifier).goToStep(state.step - 1);
+          ref
+              .read(onboardingNotifierProvider.notifier)
+              .goToStep(state.step - 1);
         }
       },
       child: Scaffold(
@@ -32,9 +34,11 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
             icon: const Icon(Icons.arrow_back_ios_new_rounded),
             onPressed: () {
               if (state.step > 0 && state.step < 3) {
-                ref.read(onboardingNotifierProvider.notifier).goToStep(state.step - 1);
+                ref
+                    .read(onboardingNotifierProvider.notifier)
+                    .goToStep(state.step - 1);
               } else {
-                context.pop();
+                context.go('/dashboard');
               }
             },
           ),
@@ -42,7 +46,8 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
             IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: 'Tải lại',
-              onPressed: () => ref.read(onboardingNotifierProvider.notifier).loadState(),
+              onPressed: () =>
+                  ref.read(onboardingNotifierProvider.notifier).loadState(),
             ),
           ],
         ),
@@ -63,9 +68,7 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
             : Column(
                 children: [
                   _buildStepperHeader(context, state.step),
-                  Expanded(
-                    child: _buildCurrentStepView(state),
-                  ),
+                  Expanded(child: _buildCurrentStepView(state)),
                 ],
               ),
       ),
@@ -113,8 +116,8 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
                   color: isCompleted
                       ? AppColors.primary
                       : isCurrent
-                          ? AppColors.primaryLight
-                          : AppColors.divider,
+                      ? AppColors.primaryLight
+                      : AppColors.divider,
                   border: Border.all(
                     color: (isCompleted || isCurrent)
                         ? AppColors.primary
@@ -146,8 +149,8 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
                   color: isCurrent
                       ? AppColors.primary
                       : isCompleted
-                          ? AppColors.textPrimary
-                          : AppColors.textSecondary,
+                      ? AppColors.textPrimary
+                      : AppColors.textSecondary,
                 ),
               ),
             ],
@@ -165,7 +168,8 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
         return const EmailVerifyStep();
       case 2:
         return EkycCameraStep(
-          isResubmit: state.verification?.status == VerificationStatus.resubmitRequired,
+          isResubmit: state.verification?.status ==
+              VerificationStatus.resubmitRequired,
           verificationId: state.verification?.id,
         );
       case 3:

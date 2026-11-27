@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../../../../../core/responsive/responsive.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,7 +10,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
-import 'package:secondlife_app_seller/shared/widgets/sl_text_field.dart';
 import 'package:secondlife_app_seller/features/catalog/domain/catalog_models.dart';
 import 'package:secondlife_app_seller/features/catalog/presentation/catalog_providers.dart';
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
@@ -24,9 +25,14 @@ class Step1PhotosInit extends ConsumerStatefulWidget {
 
 class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
   final ImagePicker _picker = ImagePicker();
+  final ScrollController _scrollController = ScrollController();
   final _brandController = TextEditingController();
-  final _modelController = TextEditingController();
+  final _purchasePriceController = TextEditingController();
   final _purchaseTimeNoteController = TextEditingController();
+  final _productSearchController = TextEditingController();
+  List<({CategoryModel category, ItemModel item})> _productMatches = [];
+  bool _isSearchingProducts = false;
+  int _productSearchToken = 0;
 
   final List<String> _popularBrands = [
     'Panasonic',
@@ -49,40 +55,194 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
     super.initState();
     final state = ref.read(createListingNotifierProvider);
     _brandController.text = state.brand;
-    _modelController.text = state.model;
+    final initialPrice = state.postId != null
+        ? state.userPriceVnd
+        : state.purchasePriceVnd;
+    if (initialPrice > 0) {
+      _purchasePriceController.text = _formatVnd(initialPrice.toInt());
+    }
     _purchaseTimeNoteController.text = state.purchaseTimeNote;
+    final selectedItemId = state.itemId;
+    if (selectedItemId != null && selectedItemId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _restoreProductSearch(selectedItemId),
+      );
+    }
   }
 
   @override
   void dispose() {
     _brandController.dispose();
-    _modelController.dispose();
+    _purchasePriceController.dispose();
     _purchaseTimeNoteController.dispose();
+    _productSearchController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _restoreProductSearch(String itemId) async {
+    final categories = await ref.read(categoriesProvider.future);
+    for (final category in categories) {
+      final items = await ref.read(itemsByCategoryProvider(category.id).future);
+      ItemModel? match;
+      for (final item in items) {
+        if (item.id == itemId) {
+          match = item;
+          break;
+        }
+      }
+      if (match != null && mounted) {
+        _productSearchController.text = match.name;
+        return;
+      }
+    }
+  }
+
+  Future<void> _searchProducts(String query) async {
+    final token = ++_productSearchToken;
+    if (query.trim().length < 2) {
+      setState(() {
+        _productMatches = [];
+        _isSearchingProducts = false;
+      });
+      return;
+    }
+    setState(() {
+      _isSearchingProducts = true;
+    });
+    final categories = await ref.read(categoriesProvider.future);
+    final groups = await Future.wait(
+      categories.map(
+        (category) async => (
+          category: category,
+          items: await ref.read(itemsByCategoryProvider(category.id).future),
+        ),
+      ),
+    );
+    final needle = query.trim().toLowerCase();
+    final matches = <({CategoryModel category, ItemModel item})>[];
+    for (final group in groups) {
+      for (final item in group.items) {
+        if (item.name.toLowerCase().contains(needle)) {
+          matches.add((category: group.category, item: item));
+        }
+      }
+    }
+    if (mounted && token == _productSearchToken) {
+      setState(() {
+        _productMatches = matches.take(8).toList();
+        _isSearchingProducts = false;
+      });
+    }
+  }
+
+  void _selectProduct(CategoryModel category, ItemModel item) {
+    ref
+        .read(createListingNotifierProvider.notifier)
+        .updateBasicSpecs(categoryId: category.id, itemId: item.id);
+    _productSearchController.text = item.name;
+    setState(() => _productMatches = []);
+  }
+
+  String _formatDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  String get _purchaseDateLabel {
+    final date = DateTime.tryParse(_purchaseTimeNoteController.text);
+    return date == null
+        ? 'Chọn ngày, tháng, năm mua'
+        : 'Ngày mua: ${_formatDate(date)}';
+  }
+
+  DateTime _monthsAgo(DateTime date, int months) {
+    final targetMonth = date.month - months;
+    final firstOfTarget = DateTime(date.year, targetMonth, 1);
+    final lastDay = DateTime(
+      firstOfTarget.year,
+      firstOfTarget.month + 1,
+      0,
+    ).day;
+    return DateTime(
+      firstOfTarget.year,
+      firstOfTarget.month,
+      date.day.clamp(1, lastDay).toInt(),
+    );
+  }
+
+  Future<void> _choosePurchaseDate() async {
+    final now = DateTime.now();
+    final initial =
+        DateTime.tryParse(_purchaseTimeNoteController.text) ??
+        DateTime(ref.read(createListingNotifierProvider).purchaseYear, 1, 1);
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: initial.isAfter(now) ? now : initial,
+      firstDate: DateTime(1990),
+      lastDate: now,
+      helpText: 'Chọn ngày mua sản phẩm',
+      cancelText: 'Hủy',
+      confirmText: 'Chọn ngày',
+    );
+    if (selected == null || !mounted) return;
+    _purchaseTimeNoteController.text = selected.toIso8601String().substring(
+      0,
+      10,
+    );
+    final notifier = ref.read(createListingNotifierProvider.notifier);
+    notifier.setPurchaseYear(selected.year);
+    notifier.setPurchaseTimeNote(_purchaseTimeNoteController.text);
+  }
+
+  void _setPurchaseDate(DateTime date) {
+    final now = DateTime.now();
+    final dateOnly = DateTime(date.year, date.month, date.day);
+    if (dateOnly.isAfter(DateTime(now.year, now.month, now.day))) return;
+    _purchaseTimeNoteController.text = dateOnly.toIso8601String().substring(
+      0,
+      10,
+    );
+    final notifier = ref.read(createListingNotifierProvider.notifier);
+    notifier.setPurchaseYear(dateOnly.year);
+    notifier.setPurchaseTimeNote(_purchaseTimeNoteController.text);
   }
 
   void _syncInputs() {
     ref
         .read(createListingNotifierProvider.notifier)
-        .updateBasicSpecs(
-          brand: _brandController.text.trim(),
-          model: _modelController.text.trim(),
-        );
+        .updateBasicSpecs(brand: _brandController.text.trim());
+    final isExistingDraft =
+        ref.read(createListingNotifierProvider).postId != null;
+    final price = _parseVnd(_purchasePriceController.text).toDouble();
+    if (isExistingDraft) {
+      ref.read(createListingNotifierProvider.notifier).setUserPrice(price);
+    } else {
+      ref.read(createListingNotifierProvider.notifier).setPurchasePrice(price);
+    }
     ref
         .read(createListingNotifierProvider.notifier)
         .setPurchaseTimeNote(_purchaseTimeNoteController.text.trim());
   }
 
-  final List<String> _photoSlotLabels = [
-    'Mặt trước tổng quan *',
-    'Mặt sau / Dây nguồn *',
-    'Tem thông số kỹ thuật *',
-    'Khoang bên trong',
-    'Góc cạnh / Trầy xước',
-    'Phụ kiện & Dụng cụ',
-  ];
+  int _parseVnd(String value) =>
+      int.tryParse(value.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+
+  String _formatVnd(int value) =>
+      NumberFormat.decimalPattern('vi_VN').format(value);
+
+  void _onPurchasePriceChanged(String value) {
+    final notifier = ref.read(createListingNotifierProvider.notifier);
+    final price = _parseVnd(value).toDouble();
+    if (ref.read(createListingNotifierProvider).postId != null) {
+      notifier.setUserPrice(price);
+    } else {
+      notifier.setPurchasePrice(price);
+    }
+  }
 
   Future<void> _pickImage(int index, ImageSource source) async {
+    final scrollOffset = _scrollController.hasClients
+        ? _scrollController.offset
+        : 0.0;
     try {
       final picked = await _picker.pickImage(
         source: source,
@@ -135,6 +295,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
         ref
             .read(createListingNotifierProvider.notifier)
             .setPhotos(currentPhotos);
+        _restoreScrollOffset(scrollOffset);
       }
     } catch (e) {
       if (mounted) {
@@ -146,6 +307,115 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
         );
       }
     }
+  }
+
+  Future<void> _pickMultipleImages() async {
+    final scrollOffset = _scrollController.hasClients
+        ? _scrollController.offset
+        : 0.0;
+    try {
+      final pickedFiles = await _picker.pickMultiImage(
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 85,
+      );
+      if (pickedFiles.isEmpty) return;
+
+      final listingState = ref.read(createListingNotifierProvider);
+      final currentPhotos = List<File>.from(listingState.photos);
+      final remainingSlots =
+          6 - currentPhotos.length - listingState.existingPhotoUrls.length;
+      if (remainingSlots <= 0) {
+        _showPhotoLimitMessage();
+        return;
+      }
+
+      final filesToAdd = pickedFiles.take(remainingSlots).toList();
+      var rejectedBySize = 0;
+      for (final picked in filesToAdd) {
+        File finalFile = File(picked.path);
+        try {
+          final tempDir = await getTemporaryDirectory();
+          final targetPath =
+              '${tempDir.path}/listing_photo_${DateTime.now().microsecondsSinceEpoch}_${currentPhotos.length}.jpg';
+          final compressed = await FlutterImageCompress.compressAndGetFile(
+            picked.path,
+            targetPath,
+            format: CompressFormat.jpeg,
+            quality: 85,
+            minWidth: 1080,
+            minHeight: 1080,
+            keepExif: false,
+          );
+          if (compressed != null && await File(compressed.path).exists()) {
+            finalFile = File(compressed.path);
+          }
+        } catch (_) {}
+
+        if (await finalFile.length() > 10 * 1024 * 1024) {
+          rejectedBySize++;
+          continue;
+        }
+        currentPhotos.add(finalFile);
+      }
+
+      if (currentPhotos.length == listingState.photos.length) {
+        if (rejectedBySize > 0) {
+          _showOversizedPhotosMessage();
+        } else {
+          _showPhotoLimitMessage();
+        }
+        return;
+      }
+      ref.read(createListingNotifierProvider.notifier).setPhotos(currentPhotos);
+      _restoreScrollOffset(scrollOffset);
+      if (pickedFiles.length > filesToAdd.length && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Tối đa 6 ảnh. Các ảnh đầu tiên đã được thêm vào ô còn trống.',
+            ),
+          ),
+        );
+      }
+      if (rejectedBySize > 0 && mounted) _showOversizedPhotosMessage();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Lỗi chọn ảnh: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  void _restoreScrollOffset(double offset) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      _scrollController.jumpTo(
+        offset.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
+  }
+
+  void _showPhotoLimitMessage() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Bạn đã chọn đủ 6 ảnh sản phẩm.')),
+    );
+  }
+
+  void _showOversizedPhotosMessage() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Một số ảnh vượt quá 10MB nên không được thêm.'),
+        backgroundColor: AppColors.error,
+      ),
+    );
   }
 
   void _showImageSourceDialog(int index) {
@@ -176,10 +446,21 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   Icons.photo_library_outlined,
                   color: AppColors.primary,
                 ),
-                title: const Text('Chọn ảnh từ Thư viện'),
+                title: const Text('Chọn một ảnh từ Thư viện'),
                 onTap: () {
                   Navigator.pop(context);
                   _pickImage(index, ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.collections_outlined,
+                  color: AppColors.primary,
+                ),
+                title: const Text('Chọn nhiều ảnh, tự xếp vào ô trống'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _pickMultipleImages();
                 },
               ),
             ],
@@ -281,12 +562,16 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      Text(
-                        detectedBrand,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
+                      Expanded(
+                        child: Text(
+                          detectedBrand,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
                         ),
                       ),
                     ],
@@ -302,12 +587,16 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Text(
-                          currentBrand,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.error,
+                        Expanded(
+                          child: Text(
+                            currentBrand,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.error,
+                            ),
                           ),
                         ),
                       ],
@@ -418,6 +707,10 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
 
   void _showAiScanConfirmModal() {
     final state = ref.read(createListingNotifierProvider);
+    final scrollOffset = _scrollController.hasClients
+        ? _scrollController.offset
+        : 0.0;
+    final isExistingDraft = state.postId != null;
     final creditState = ref.read(creditNotifierProvider);
     final categories = ref.read(categoriesProvider).value ?? [];
     final categoryName = categories
@@ -481,8 +774,10 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
               ),
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Xác Nhận Quét Hình Ảnh Bằng AI?',
+            Text(
+              isExistingDraft
+                  ? 'Tạo câu hỏi AI cho bản nháp này?'
+                  : 'Xác Nhận Quét Hình Ảnh Bằng AI?',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),
@@ -504,7 +799,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   const Divider(height: 12),
                   _buildSummaryRow(
                     'Số lượng ảnh:',
-                    '${state.photos.length} ảnh',
+                    '${state.photos.length + state.existingPhotoUrls.length} ảnh',
                   ),
                   const Divider(height: 12),
                   _buildSummaryRow(
@@ -536,7 +831,9 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Lưu ý: Quá trình quét ảnh tiêu tốn tài nguyên AI thực tế. Nếu thông tin bạn nhập (loại máy hoặc thương hiệu) không khớp với ảnh, 1 credit vẫn sẽ bị trừ. Vui lòng đảm bảo thông tin trên là chính xác!',
+                      isExistingDraft
+                          ? 'Bản nháp đã có sẵn. Tiếp tục sẽ mở bộ câu hỏi và phần mô tả; không quét lại ảnh sản phẩm.'
+                          : 'Lưu ý: Quá trình quét ảnh tiêu tốn tài nguyên AI thực tế. Nếu thông tin bạn nhập (loại máy hoặc thương hiệu) không khớp với ảnh, 1 credit vẫn sẽ bị trừ. Vui lòng đảm bảo thông tin trên là chính xác!',
                       style: TextStyle(
                         fontSize: 11,
                         color: Colors.amber.shade900,
@@ -568,7 +865,9 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Không thể quay lại: Sau khi xác nhận quét AI và chuyển sang Bước 2, bạn sẽ không thể quay lại Bước 1 để thay đổi danh mục hoặc chọn lại ảnh sản phẩm.',
+                      isExistingDraft
+                          ? 'Bản nháp và ảnh hiện có sẽ được giữ nguyên. Bạn có thể quay lại bước này để cập nhật thông tin sản phẩm.'
+                          : 'Không thể quay lại: Sau khi xác nhận quét AI và chuyển sang Bước 2, bạn sẽ không thể quay lại Bước 1 để thay đổi danh mục hoặc chọn lại ảnh sản phẩm.',
                       style: TextStyle(
                         fontSize: 11,
                         color: Colors.red.shade900,
@@ -604,10 +903,13 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                 child: ElevatedButton.icon(
                   onPressed: () async {
                     Navigator.pop(dialogCtx);
-                    final ok = await ref
+                    final initFuture = ref
                         .read(createListingNotifierProvider.notifier)
                         .initPost();
+                    _restoreScrollOffset(scrollOffset);
+                    final ok = await initFuture;
                     if (!ok && mounted) {
+                      _restoreScrollOffset(scrollOffset);
                       final err =
                           ref
                               .read(createListingNotifierProvider)
@@ -621,8 +923,10 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                     size: 14,
                     color: Colors.white,
                   ),
-                  label: const Text(
-                    'Xác Nhận & Quét (-1)',
+                  label: Text(
+                    isExistingDraft
+                        ? 'Tiếp tục chỉnh sửa'
+                        : 'Xác Nhận & Quét (-1)',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -652,22 +956,35 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
     bool isSuccess = false,
   }) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        Expanded(
+          flex: 4,
+          child: Text(
+            label,
+            softWrap: true,
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
+          ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: isHighlight
-                ? AppColors.primary
-                : isSuccess
-                ? Colors.green.shade700
-                : AppColors.textPrimary,
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 6,
+          child: Text(
+            value,
+            softWrap: true,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: isHighlight
+                  ? AppColors.primary
+                  : isSuccess
+                  ? Colors.green.shade700
+                  : AppColors.textPrimary,
+            ),
           ),
         ),
       ],
@@ -678,15 +995,65 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
   Widget build(BuildContext context) {
     final state = ref.watch(createListingNotifierProvider);
     final photos = state.photos;
+    final isExistingDraft = state.postId != null;
+    final canContinue = isExistingDraft
+        ? state.existingPhotoUrls.isNotEmpty || photos.length >= 3
+        : photos.length >= 3;
+    final totalPhotoCount = photos.length + state.existingPhotoUrls.length;
     final categoriesAsync = ref.watch(categoriesProvider);
     final selectedCategoryId = state.categoryId ?? '';
     final itemsAsync = ref.watch(itemsByCategoryProvider(selectedCategoryId));
 
     return SingleChildScrollView(
+      key: const PageStorageKey<String>('seller-create-listing-step-1'),
+      controller: _scrollController,
       padding: const EdgeInsets.all(16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (isExistingDraft && state.existingPhotoUrls.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Ảnh đang có trong bản nháp',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 86,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: state.existingPhotoUrls.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) => ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          state.existingPhotoUrls[index],
+                          width: 86,
+                          height: 86,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            width: 86,
+                            color: AppColors.divider,
+                            child: const Icon(Icons.broken_image_outlined),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           // Banner tip
           Container(
             padding: const EdgeInsets.all(14),
@@ -709,9 +1076,11 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
+                    children: [
                       Text(
-                        'AI Vision Nhận Diện Thiết Bị',
+                        isExistingDraft
+                            ? 'Hoàn Thiện Bản Nháp Với AI'
+                            : 'AI Vision Nhận Diện Thiết Bị',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
@@ -720,7 +1089,9 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Chọn danh mục và chụp đủ tối thiểu 3 ảnh rõ nét (đặc biệt là tem thông số) để trợ lý AI tự động nhận diện model, năm sản xuất và gợi ý mô tả chi tiết.',
+                        isExistingDraft
+                            ? 'Kiểm tra lại thông tin sản phẩm, ngày mua và ảnh hiện có. AI sẽ gợi ý bộ câu hỏi để bạn bổ sung mô tả trước khi tiếp tục.'
+                            : 'Chọn danh mục và chụp đủ tối thiểu 3 ảnh rõ nét (đặc biệt là tem thông số) để trợ lý AI tự động nhận diện model, năm sản xuất và gợi ý mô tả chi tiết.',
                         style: TextStyle(
                           fontSize: 12,
                           color: AppColors.textSecondary,
@@ -759,6 +1130,76 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text(
+                  'Tìm sản phẩm nhanh',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _productSearchController,
+                  onChanged: _searchProducts,
+                  decoration: InputDecoration(
+                    hintText: 'VD: Tủ lạnh, máy giặt, nồi chiên...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _productSearchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _productSearchController.clear();
+                              setState(() => _productMatches = []);
+                            },
+                          ),
+                    filled: true,
+                    fillColor: Colors.grey.shade50,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                if (_isSearchingProducts)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: LinearProgressIndicator(),
+                  ),
+                if (_productMatches.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: AppColors.border),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _productMatches.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final result = _productMatches[index];
+                        return ListTile(
+                          dense: true,
+                          title: Text(result.item.name),
+                          subtitle: Text(result.category.name),
+                          onTap: () =>
+                              _selectProduct(result.category, result.item),
+                        );
+                      },
+                    ),
+                  ),
+                if (_productSearchController.text.trim().length >= 2 &&
+                    !_isSearchingProducts &&
+                    _productMatches.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Chưa tìm thấy sản phẩm phù hợp.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                const Divider(height: 24),
                 Row(
                   children: const [
                     Icon(
@@ -947,26 +1388,79 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                 ),
                 const SizedBox(height: 10),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: SlTextField(
-                        label: 'Thương hiệu *',
-                        hint: 'VD: Panasonic, Sunhouse',
-                        controller: _brandController,
-                        onChanged: (v) => ref
-                            .read(createListingNotifierProvider.notifier)
-                            .updateBasicSpecs(brand: v),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(
+                            height: 38,
+                            child: Align(
+                              alignment: Alignment.bottomLeft,
+                              child: Text(
+                                'Thương hiệu *',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _brandController,
+                            onChanged: (value) => ref
+                                .read(createListingNotifierProvider.notifier)
+                                .updateBasicSpecs(brand: value),
+                            decoration: const InputDecoration(
+                              hintText: 'VD: Panasonic, Sunhouse',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: SlTextField(
-                        label: 'Mã Model',
-                        hint: 'VD: SHD7723',
-                        controller: _modelController,
-                        onChanged: (v) => ref
-                            .read(createListingNotifierProvider.notifier)
-                            .updateBasicSpecs(model: v),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            height: 38,
+                            child: Align(
+                              alignment: Alignment.bottomLeft,
+                              child: Text(
+                                ref
+                                            .read(createListingNotifierProvider)
+                                            .postId !=
+                                        null
+                                    ? 'Giá bán (VNĐ) *'
+                                    : 'Giá lúc mua (VNĐ)',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _purchasePriceController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [_VietnameseDongFormatter()],
+                            onChanged: _onPurchasePriceChanged,
+                            decoration: const InputDecoration(
+                              hintText: 'VD: 5.000.000',
+                              suffixText: 'đ',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -1114,7 +1608,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                     ),
                     SizedBox(width: 8),
                     Text(
-                      'Thời Điểm Mua & Thời Gian Sử Dụng',
+                      'Thời Điểm Mua Sản Phẩm',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
@@ -1124,67 +1618,18 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 4,
-                      child: DropdownButtonFormField<int>(
-                        value: state.purchaseYear > 0
-                            ? state.purchaseYear
-                            : DateTime.now().year,
-                        isDense: true,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Năm mua',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 10,
-                          ),
-                        ),
-                        items: List.generate(11, (i) {
-                          final yr = DateTime.now().year - i;
-                          return DropdownMenuItem(
-                            value: yr,
-                            child: Text(
-                              'Năm $yr',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          );
-                        }),
-                        onChanged: (val) {
-                          if (val != null) {
-                            ref
-                                .read(createListingNotifierProvider.notifier)
-                                .setPurchaseYear(val);
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 5,
-                      child: TextField(
-                        controller: _purchaseTimeNoteController,
-                        style: const TextStyle(fontSize: 12),
-                        decoration: const InputDecoration(
-                          labelText: 'Chi tiết thời gian dùng',
-                          hintText: 'VD: Dùng khoảng 6 tháng...',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
-                          ),
-                          isDense: true,
-                        ),
-                        onChanged: (val) {
-                          ref
-                              .read(createListingNotifierProvider.notifier)
-                              .setPurchaseTimeNote(val);
-                        },
-                      ),
-                    ),
-                  ],
+                OutlinedButton.icon(
+                  onPressed: _choosePurchaseDate,
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: Text(_purchaseDateLabel),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Gợi ý nhanh tính từ hôm nay',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -1192,26 +1637,35 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   runSpacing: 4,
                   children:
                       [
-                        'Dưới 6 tháng',
-                        'Khoảng 6 - 12 tháng',
-                        'Khoảng 1 - 2 năm',
-                        'Trên 2 năm',
-                        'Mua mới đầu năm nay',
-                        'Mua cuối năm ngoái',
-                      ].map((chip) {
+                        (
+                          'Hôm qua',
+                          DateTime.now().subtract(const Duration(days: 1)),
+                        ),
+                        ('1 tháng trước', _monthsAgo(DateTime.now(), 1)),
+                        ('3 tháng trước', _monthsAgo(DateTime.now(), 3)),
+                        ('6 tháng trước', _monthsAgo(DateTime.now(), 6)),
+                        (
+                          '1 năm trước',
+                          DateTime.now().subtract(const Duration(days: 365)),
+                        ),
+                        (
+                          '2 năm trước',
+                          DateTime.now().subtract(const Duration(days: 730)),
+                        ),
+                        (
+                          '3 năm trước',
+                          DateTime.now().subtract(const Duration(days: 1095)),
+                        ),
+                        ('Đầu năm nay', DateTime(DateTime.now().year, 1, 1)),
+                      ].map((suggestion) {
                         return ActionChip(
                           label: Text(
-                            chip,
+                            suggestion.$1,
                             style: const TextStyle(fontSize: 10),
                           ),
                           backgroundColor: AppColors.surface,
                           side: const BorderSide(color: AppColors.border),
-                          onPressed: () {
-                            _purchaseTimeNoteController.text = chip;
-                            ref
-                                .read(createListingNotifierProvider.notifier)
-                                .setPurchaseTimeNote(chip);
-                          },
+                          onPressed: () => _setPurchaseDate(suggestion.$2),
                         );
                       }).toList(),
                 ),
@@ -1221,11 +1675,15 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
           const SizedBox(height: 16),
 
           // Photos Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
               const Text(
                 'Hình Ảnh Thiết Bị Thực Tế *',
+                softWrap: true,
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
@@ -1233,11 +1691,13 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                 ),
               ),
               Text(
-                '${photos.length}/6 ảnh (Tối thiểu 3)',
+                isExistingDraft
+                    ? '$totalPhotoCount/6 ảnh'
+                    : '${photos.length}/6 ảnh (Tối thiểu 3)',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: photos.length >= 3
+                  color: canContinue
                       ? AppColors.success
                       : AppColors.textSecondary,
                 ),
@@ -1245,6 +1705,17 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             ],
           ),
           const SizedBox(height: 8),
+
+          if (totalPhotoCount < 6)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _pickMultipleImages,
+                icon: const Icon(Icons.collections_outlined),
+                label: Text('Chọn nhiều ảnh ($totalPhotoCount/6)'),
+              ),
+            ),
+          if (totalPhotoCount < 6) const SizedBox(height: 8),
 
           // Photo Grid (6 slots)
           ResponsiveGrid(
@@ -1258,11 +1729,16 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             itemCount: 6,
             itemBuilder: (context, index) {
               final hasImage = index < photos.length;
-              final label = _photoSlotLabels[index];
 
               return InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () => _showImageSourceDialog(index),
+                onTap: () {
+                  if (!hasImage && totalPhotoCount >= 6) {
+                    _showPhotoLimitMessage();
+                    return;
+                  }
+                  _showImageSourceDialog(index);
+                },
                 child: Container(
                   decoration: BoxDecoration(
                     color: AppColors.surface,
@@ -1280,42 +1756,19 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                         if (hasImage)
                           Image.file(photos[index], fit: BoxFit.cover)
                         else
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: AppColors.divider,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.add_a_photo_outlined,
-                                  color: AppColors.textSecondary,
-                                  size: 22,
-                                ),
+                          Center(
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.divider,
+                                shape: BoxShape.circle,
                               ),
-                              const SizedBox(height: 8),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8.0,
-                                ),
-                                child: Text(
-                                  label,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: label.contains('*')
-                                        ? FontWeight.bold
-                                        : FontWeight.w500,
-                                    color: label.contains('*')
-                                        ? AppColors.primary
-                                        : AppColors.textSecondary,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                ),
+                              child: const Icon(
+                                Icons.add_a_photo_outlined,
+                                color: AppColors.textSecondary,
+                                size: 22,
                               ),
-                            ],
+                            ),
                           ),
 
                         // Delete button overlay
@@ -1336,30 +1789,6 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                                   color: Colors.white,
                                   size: 16,
                                 ),
-                              ),
-                            ),
-                          ),
-
-                        // Label footer
-                        if (hasImage)
-                          Positioned(
-                            bottom: 0,
-                            left: 0,
-                            right: 0,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 4,
-                                horizontal: 6,
-                              ),
-                              color: Colors.black.withValues(alpha: 0.6),
-                              child: Text(
-                                label,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                ),
-                                textAlign: TextAlign.center,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
@@ -1403,7 +1832,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   color: AppColors.primary.withValues(alpha: 0.3),
                 ),
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   SizedBox(
                     width: 18,
@@ -1416,7 +1845,9 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Đang gửi ảnh và trợ lý AI đang phân tích chi tiết sản phẩm... Quá trình có thể mất 15-30 giây.',
+                      isExistingDraft
+                          ? 'AI đang chuẩn bị câu hỏi cho bản nháp...'
+                          : 'Đang gửi ảnh và trợ lý AI đang phân tích chi tiết sản phẩm... Quá trình có thể mất 15-30 giây.',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.primaryHover,
@@ -1432,10 +1863,12 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
 
           // Submit Step 1 Button
           SlButton(
-            text: 'Tiếp Tục: Phân Tích Với AI (${photos.length}/6 ảnh)',
+            text: isExistingDraft
+                ? 'Tiếp Tục: Hoàn Thiện Bản Nháp Với AI'
+                : 'Tiếp Tục: Phân Tích Với AI (${photos.length}/6 ảnh)',
             icon: const Icon(Icons.auto_awesome, color: Colors.white, size: 20),
             isLoading: state.isLoading,
-            onPressed: photos.length >= 3
+            onPressed: canContinue
                 ? () {
                     _syncInputs();
                     if (state.categoryId == null || state.categoryId!.isEmpty) {
@@ -1449,7 +1882,8 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                       );
                       return;
                     }
-                    if (_brandController.text.trim().isEmpty) {
+                    if (!isExistingDraft &&
+                        _brandController.text.trim().isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
@@ -1471,6 +1905,42 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _VietnameseDongFormatter extends TextInputFormatter {
+  final NumberFormat _numberFormat = NumberFormat.decimalPattern('vi_VN');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+    final amount = int.tryParse(digits);
+    if (amount == null) return oldValue;
+
+    final cursor = newValue.selection.extentOffset
+        .clamp(0, newValue.text.length)
+        .toInt();
+    final digitsBeforeCursor = newValue.text
+        .substring(0, cursor)
+        .replaceAll(RegExp(r'[^0-9]'), '');
+    final formatted = _numberFormat.format(amount);
+    final formattedCursor = digitsBeforeCursor.isEmpty
+        ? 0
+        : _numberFormat.format(int.parse(digitsBeforeCursor)).length;
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formattedCursor),
+      composing: TextRange.empty,
     );
   }
 }

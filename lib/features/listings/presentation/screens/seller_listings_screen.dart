@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/post_models.dart';
+import '../create_listing_providers.dart';
 import '../seller_listings_providers.dart';
+import '../widgets/pre_listing_inspection_sheet.dart';
 
 class SellerListingsScreen extends ConsumerStatefulWidget {
   const SellerListingsScreen({super.key});
@@ -18,10 +20,13 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
+  String? _publishingPostId;
 
   final List<({String label, String code})> _statusTabs = const [
     (label: 'Tất cả', code: 'ALL'),
     (label: 'Đang bán', code: 'ACTIVE'),
+    (label: 'Chờ kiểm định', code: 'PENDING_INSPECTION'),
+    (label: 'Sẵn sàng đăng bán', code: 'READY_TO_PUBLISH'),
     (label: 'Chờ duyệt', code: 'PENDING'),
     (label: 'Giữ chỗ', code: 'RESERVED'),
     (label: 'Đã bán', code: 'SOLD'),
@@ -32,7 +37,17 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _statusTabs.length, vsync: this);
+    final selectedStatus = ref
+        .read(sellerListingsNotifierProvider)
+        .selectedStatus;
+    final selectedTabIndex = _statusTabs.indexWhere(
+      (tab) => tab.code == selectedStatus,
+    );
+    _tabController = TabController(
+      length: _statusTabs.length,
+      initialIndex: selectedTabIndex < 0 ? 0 : selectedTabIndex,
+      vsync: this,
+    );
     _tabController.addListener(() {
       final code = _statusTabs[_tabController.index].code;
       if (ref.read(sellerListingsNotifierProvider).selectedStatus != code) {
@@ -52,6 +67,10 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
     switch (status) {
       case ListingStatus.active:
         return AppColors.active;
+      case ListingStatus.pendingInspection:
+        return const Color(0xFF0E7490);
+      case ListingStatus.readyToPublish:
+        return const Color(0xFF15803D);
       case ListingStatus.pending:
         return AppColors.pending;
       case ListingStatus.reserved:
@@ -70,6 +89,10 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
     switch (status) {
       case ListingStatus.active:
         return AppColors.successLight;
+      case ListingStatus.pendingInspection:
+        return const Color(0xFFECFEFF);
+      case ListingStatus.readyToPublish:
+        return const Color(0xFFDCFCE7);
       case ListingStatus.pending:
         return AppColors.warningLight;
       case ListingStatus.reserved:
@@ -90,6 +113,10 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
       switch (code) {
         case 'ACTIVE':
           return item.status == ListingStatus.active;
+        case 'PENDING_INSPECTION':
+          return item.status == ListingStatus.pendingInspection;
+        case 'READY_TO_PUBLISH':
+          return item.status == ListingStatus.readyToPublish;
         case 'PENDING':
           return item.status == ListingStatus.pending;
         case 'RESERVED':
@@ -104,6 +131,148 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
           return false;
       }
     }).length;
+  }
+
+  Future<void> _showUpdateShippingPackageDialog(
+    SellerListingItemModel item,
+  ) async {
+    final weightCtrl = TextEditingController(
+      text: (item.shippingWeight ?? 1000).toString(),
+    );
+    final lengthCtrl = TextEditingController(
+      text: (item.shippingLength ?? 30).toString(),
+    );
+    final widthCtrl = TextEditingController(
+      text: (item.shippingWidth ?? 20).toString(),
+    );
+    final heightCtrl = TextEditingController(
+      text: (item.shippingHeight ?? 20).toString(),
+    );
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Cập Nhật Kích Thước Kiện Hàng',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: weightCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Khối lượng (gram) *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: lengthCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Chiều dài (cm) *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: widthCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Chiều rộng (cm) *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: heightCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Chiều cao (cm) *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Lưu thay đổi',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final weight = int.tryParse(weightCtrl.text.trim()) ?? 0;
+    final length = int.tryParse(lengthCtrl.text.trim()) ?? 0;
+    final width = int.tryParse(widthCtrl.text.trim()) ?? 0;
+    final height = int.tryParse(heightCtrl.text.trim()) ?? 0;
+    weightCtrl.dispose();
+    lengthCtrl.dispose();
+    widthCtrl.dispose();
+    heightCtrl.dispose();
+
+    if (confirmed != true || !mounted) return;
+    if (weight <= 0 || length <= 0 || width <= 0 || height <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Vui lòng nhập đầy đủ khối lượng và kích thước hợp lệ (> 0).',
+          ),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+    if (length < width) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Chiều dài phải lớn hơn hoặc bằng chiều rộng (Dài ≥ Rộng).',
+          ),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+
+    final ok = await ref
+        .read(sellerListingsNotifierProvider.notifier)
+        .updateShippingPackage(
+          postId: item.id,
+          weightGrams: weight,
+          lengthCm: length,
+          widthCm: width,
+          heightCm: height,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Đã cập nhật thông số kiện hàng thành công.'
+              : 'Không thể cập nhật thông số kiện hàng.',
+        ),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+      ),
+    );
   }
 
   @override
@@ -136,7 +305,10 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
               Icons.add_circle_outline,
               color: AppColors.primary,
             ),
-            onPressed: () => context.push('/create-listing'),
+            onPressed: () {
+              ref.read(createListingNotifierProvider.notifier).reset();
+              context.push('/create-listing');
+            },
           ),
         ],
         bottom: PreferredSize(
@@ -328,7 +500,10 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                   'Đăng tin thanh lý mới',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
-                onPressed: () => context.push('/create-listing'),
+                onPressed: () {
+                  ref.read(createListingNotifierProvider.notifier).reset();
+                  context.push('/create-listing');
+                },
               ),
             ],
           ),
@@ -525,6 +700,87 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                // If Pending Pre-Listing Inspection
+                if (item.status == ListingStatus.pendingInspection)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0E7490),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.verified_user_outlined, size: 15),
+                    label: const Text(
+                      'Kiểm Định Trước Khi Đăng',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: () {
+                      showPreListingInspectionSheet(
+                        context,
+                        postId: item.id,
+                        postTitle: item.title,
+                        postPrice: item.price,
+                      );
+                    },
+                  ),
+                if (item.status == ListingStatus.readyToPublish)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF15803D),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: _publishingPostId == item.id
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sell_outlined, size: 15),
+                    label: const Text(
+                      'Đăng bán',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: _publishingPostId != null
+                        ? null
+                        : () async {
+                            setState(() => _publishingPostId = item.id);
+                            final published = await ref
+                                .read(sellerListingsNotifierProvider.notifier)
+                                .publishInspectedPost(item.id);
+                            if (!mounted) return;
+                            setState(() => _publishingPostId = null);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  published
+                                      ? 'Đã đăng bán sản phẩm.'
+                                      : ref
+                                                .read(
+                                                  sellerListingsNotifierProvider,
+                                                )
+                                                .errorMessage ??
+                                            'Không thể đăng bán sản phẩm. Vui lòng thử lại.',
+                                ),
+                                backgroundColor: published
+                                    ? AppColors.success
+                                    : AppColors.error,
+                              ),
+                            );
+                          },
+                  ),
                 // If Draft: Continue listing button
                 if (item.status == ListingStatus.draft)
                   OutlinedButton.icon(
@@ -649,9 +905,15 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                       final confirmed = await showDialog<bool>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          title: const Text('Xác nhận xóa'),
+                          title: Text(
+                            item.status == ListingStatus.draft
+                                ? 'Xóa bản nháp'
+                                : 'Xác nhận gỡ tin',
+                          ),
                           content: Text(
-                            'Bạn có chắc chắn muốn xóa tin "${item.title}" không?',
+                            item.status == ListingStatus.draft
+                                ? 'Bạn có chắc chắn muốn xóa bản nháp "${item.title}" không? Thao tác này không thể hoàn tác.'
+                                : 'Bạn có chắc chắn muốn gỡ tin "${item.title}" không?',
                           ),
                           actions: [
                             TextButton(
@@ -669,17 +931,40 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                         ),
                       );
                       if (confirmed == true) {
-                        await ref
-                            .read(sellerListingsNotifierProvider.notifier)
-                            .deleteListing(item.id);
-                        if (mounted) {
+                        final ok = item.status == ListingStatus.draft
+                            ? await ref
+                                  .read(sellerListingsNotifierProvider.notifier)
+                                  .deleteDraft(item.id)
+                            : await ref
+                                  .read(sellerListingsNotifierProvider.notifier)
+                                  .deleteListing(item.id);
+                        if (mounted && ok) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Đã xóa tin đăng.')),
+                            SnackBar(
+                              content: Text(
+                                item.status == ListingStatus.draft
+                                    ? 'Đã xóa bản nháp.'
+                                    : 'Đã gỡ tin đăng.',
+                              ),
+                            ),
+                          );
+                        } else if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                item.status == ListingStatus.draft
+                                    ? 'Không thể xóa bản nháp. Vui lòng thử lại.'
+                                    : 'Không thể gỡ tin đăng. Vui lòng thử lại.',
+                              ),
+                              backgroundColor: AppColors.error,
+                            ),
                           );
                         }
                       }
                     } else if (val == 'chat') {
                       context.push('/chats');
+                    } else if (val == 'shipping_package') {
+                      await _showUpdateShippingPackageDialog(item);
                     } else if (val == 'edit') {
                       await context.push('/create-listing/${item.id}/edit');
                       if (mounted) {
@@ -690,20 +975,43 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                     }
                   },
                   itemBuilder: (ctx) => [
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.edit_outlined,
-                            size: 18,
-                            color: AppColors.textSecondary,
-                          ),
-                          SizedBox(width: 10),
-                          Text('Chỉnh sửa tin đăng'),
-                        ],
+                    if (item.sellerActions == null ||
+                        item.sellerActions!.editContent)
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.edit_outlined,
+                              size: 18,
+                              color: AppColors.textSecondary,
+                            ),
+                            SizedBox(width: 10),
+                            Text('Chỉnh sửa tin đăng'),
+                          ],
+                        ),
                       ),
-                    ),
+                    if (item.sellerActions?.updateShippingPackage == true ||
+                        (item.sellerActions == null &&
+                            (item.status == ListingStatus.active ||
+                                item.status == ListingStatus.draft ||
+                                item.status == ListingStatus.pending ||
+                                item.status ==
+                                    ListingStatus.pendingInspection)))
+                      const PopupMenuItem(
+                        value: 'shipping_package',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.inventory_2_outlined,
+                              size: 18,
+                              color: AppColors.textSecondary,
+                            ),
+                            SizedBox(width: 10),
+                            Text('Sửa kích thước kiện hàng'),
+                          ],
+                        ),
+                      ),
                     const PopupMenuItem(
                       value: 'chat',
                       child: Row(
@@ -718,7 +1026,7 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                         ],
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'delete',
                       child: Row(
                         children: [
@@ -729,7 +1037,9 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                           ),
                           SizedBox(width: 10),
                           Text(
-                            'Gỡ tin đăng',
+                            item.status == ListingStatus.draft
+                                ? 'Xóa bản nháp'
+                                : 'Gỡ tin đăng',
                             style: TextStyle(color: AppColors.error),
                           ),
                         ],

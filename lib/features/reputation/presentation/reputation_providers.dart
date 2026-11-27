@@ -13,12 +13,16 @@ class ReputationState {
   final String? errorMessage;
   final SellerReputationModel? reputation;
   final List<ReputationHistoryItemModel> history;
+  final SellerReviewSummaryModel? reviewSummary;
+  final List<SellerOrderReviewItemModel> reviews;
 
   const ReputationState({
     this.isLoading = false,
     this.errorMessage,
     this.reputation,
     this.history = const [],
+    this.reviewSummary,
+    this.reviews = const [],
   });
 
   ReputationState copyWith({
@@ -26,12 +30,16 @@ class ReputationState {
     String? errorMessage,
     SellerReputationModel? reputation,
     List<ReputationHistoryItemModel>? history,
+    SellerReviewSummaryModel? reviewSummary,
+    List<SellerOrderReviewItemModel>? reviews,
   }) {
     return ReputationState(
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
       reputation: reputation ?? this.reputation,
       history: history ?? this.history,
+      reviewSummary: reviewSummary ?? this.reviewSummary,
+      reviews: reviews ?? this.reviews,
     );
   }
 }
@@ -68,10 +76,27 @@ class ReputationNotifier extends Notifier<ReputationState> {
     }
   }
 
+  Future<void> fetchReviews() async {
+    final sellerId =
+        ref.read(authNotifierProvider).user?.id ?? state.reputation?.sellerId;
+    if (sellerId == null || sellerId.isEmpty) return;
+    try {
+      final results = await Future.wait([
+        _repository.getSellerReviewsSummary(sellerId),
+        _repository.getSellerReviews(sellerId),
+      ]);
+      state = state.copyWith(
+        reviewSummary: results[0] as SellerReviewSummaryModel,
+        reviews: results[1] as List<SellerOrderReviewItemModel>,
+      );
+    } catch (_) {}
+  }
+
   Future<void> refresh() async {
     await Future.wait([
       fetchReputation(),
       fetchHistory(),
+      fetchReviews(),
     ]);
   }
 }

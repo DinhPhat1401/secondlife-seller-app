@@ -267,11 +267,14 @@ class _SellerVietQrDepositSheetContentState extends ConsumerState<_SellerVietQrD
             children: [
               const Icon(Icons.qr_code_2_rounded, color: AppColors.primary, size: 28),
               const SizedBox(width: 10),
-              const Text(
-                'Nạp Tiền Ví Người Bán (VietQR)',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              const Expanded(
+                child: Text(
+                  'Nạp Tiền Ví Người Bán (VietQR)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
               ),
-              const Spacer(),
               IconButton(
                 icon: const Icon(Icons.close),
                 onPressed: () => Navigator.pop(context),

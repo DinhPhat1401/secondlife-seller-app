@@ -1,21 +1,24 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:secondlife_app_seller/core/theme/app_colors.dart';
-import 'package:secondlife_app_seller/features/onboarding/presentation/onboarding_providers.dart';
-import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
-import 'package:secondlife_app_seller/shared/widgets/sl_text_field.dart';
+
+import '../../../../../core/theme/app_colors.dart';
+import '../../../../../shared/widgets/sl_button.dart';
+import '../../../../../shared/widgets/sl_text_field.dart';
+import '../../../domain/seller_verification_model.dart';
+import '../../onboarding_providers.dart';
+import 'ekyc_capture_screen.dart';
 
 class EkycCameraStep extends ConsumerStatefulWidget {
-  final bool isResubmit;
-  final String? verificationId;
-
   const EkycCameraStep({
     super.key,
     this.isResubmit = false,
     this.verificationId,
   });
+
+  final bool isResubmit;
+  final String? verificationId;
 
   @override
   ConsumerState<EkycCameraStep> createState() => _EkycCameraStepState();
@@ -23,11 +26,10 @@ class EkycCameraStep extends ConsumerStatefulWidget {
 
 class _EkycCameraStepState extends ConsumerState<EkycCameraStep> {
   final _docNumberController = TextEditingController();
-  final ImagePicker _picker = ImagePicker();
-
   File? _frontImage;
   File? _backImage;
   File? _selfieImage;
+  bool _started = false;
 
   @override
   void dispose() {
@@ -35,186 +37,268 @@ class _EkycCameraStepState extends ConsumerState<EkycCameraStep> {
     super.dispose();
   }
 
-  Future<void> _pickImage(ImageSource source, Function(File) onSelected) async {
-    try {
-      final picked = await _picker.pickImage(
-        source: source,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
-      );
-      if (picked != null) {
-        setState(() {
-          onSelected(File(picked.path));
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lỗi chọn ảnh: $e'), backgroundColor: AppColors.error),
-        );
-      }
-    }
-  }
-
-  void _showImageSourceDialog(Function(File) onSelected) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primary),
-                title: const Text('Chụp ảnh mới bằng Camera'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _pickImage(ImageSource.camera, onSelected);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.primary),
-                title: const Text('Chọn ảnh từ Thư viện'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _pickImage(ImageSource.gallery, onSelected);
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
+  Future<void> _capture(EkycCaptureKind kind) async {
+    final image = await Navigator.of(context).push<File>(
+      MaterialPageRoute(builder: (_) => EkycCaptureScreen(kind: kind)),
     );
+    if (!mounted || image == null) return;
+    setState(() {
+      switch (kind) {
+        case EkycCaptureKind.idFront:
+          _frontImage = image;
+        case EkycCaptureKind.idBack:
+          _backImage = image;
+        case EkycCaptureKind.selfie:
+          _selfieImage = image;
+      }
+    });
   }
 
   Future<void> _handleSubmit() async {
     final docNumber = _docNumberController.text.trim();
-    if (!widget.isResubmit && (docNumber.length < 9 || docNumber.length > 12)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vui lòng nhập đúng số CMND (9 số) hoặc CCCD (12 số)'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+    final verification = ref.read(onboardingNotifierProvider).verification;
+    final hasFront =
+        _frontImage != null ||
+        (widget.isResubmit &&
+            verification?.documentFrontUrl.isNotEmpty == true);
+    final hasBack =
+        _backImage != null ||
+        (widget.isResubmit && verification?.documentBackUrl.isNotEmpty == true);
+    final hasSelfie =
+        _selfieImage != null ||
+        (widget.isResubmit && verification?.selfieUrl?.isNotEmpty == true);
+
+    if (!widget.isResubmit &&
+        (docNumber.length < 9 ||
+            docNumber.length > 12 ||
+            !RegExp(r'^\d+$').hasMatch(docNumber))) {
+      _showError('Vui lòng nhập đúng số CMND (9 số) hoặc CCCD (12 số).');
       return;
     }
-
-    if (_frontImage == null || _backImage == null || _selfieImage == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vui lòng chụp đủ 3 ảnh: Mặt trước, Mặt sau và Chân dung Selfie'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+    if (!hasFront || !hasBack || !hasSelfie) {
+      _showError('Vui lòng bổ sung đủ ảnh mặt trước, mặt sau và chân dung.');
       return;
     }
-
-    bool success;
-    if (widget.isResubmit && widget.verificationId != null) {
-      success = await ref.read(onboardingNotifierProvider.notifier).resubmitEkyc(
+    final notifier = ref.read(onboardingNotifierProvider.notifier);
+    final success = widget.isResubmit && widget.verificationId != null
+        ? await notifier.resubmitEkyc(
             verificationId: widget.verificationId!,
-            frontImage: _frontImage!,
-            backImage: _backImage!,
+            frontImage: _frontImage,
+            backImage: _backImage,
             selfieImage: _selfieImage,
-          );
-    } else {
-      success = await ref.read(onboardingNotifierProvider.notifier).submitEkyc(
+          )
+        : await notifier.submitEkyc(
             documentNumber: docNumber,
             frontImage: _frontImage!,
             backImage: _backImage!,
             selfieImage: _selfieImage!,
           );
-    }
 
     if (!success && mounted) {
-      final err = ref.read(onboardingNotifierProvider).errorMessage;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err ?? 'Lỗi khi nộp hồ sơ eKYC'), backgroundColor: AppColors.error),
-      );
+      final error = ref.read(onboardingNotifierProvider).errorMessage;
+      _showError(error ?? 'Không thể gửi hồ sơ eKYC. Vui lòng thử lại.');
     }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: AppColors.error),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(onboardingNotifierProvider);
-
+    if (!_started) return _buildIntro(state.verification);
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20.0),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            widget.isResubmit ? 'Nộp lại Ảnh eKYC' : 'Bước 3: Định danh eKYC',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            widget.isResubmit ? 'Cập nhật ảnh xác thực' : 'Xác thực danh tính',
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Hệ thống đối soát ảnh CCCD với chân dung để cấp quyền Người bán uy tín.',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          const SizedBox(height: 8),
+          Text(
+            'Chụp từng ảnh theo khung hướng dẫn. Bạn có thể thay ảnh cần cập nhật; ảnh cũ được giữ lại khi Backend cho phép.',
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 18),
+          _EkycProgress(
+            frontReady: _frontReady(state.verification),
+            backReady: _backReady(state.verification),
+            selfieReady: _selfieReady(state.verification),
           ),
           const SizedBox(height: 20),
-
           if (!widget.isResubmit) ...[
             SlTextField(
               label: 'Số Căn cước công dân (CCCD)',
-              hint: '12 chữ số trên thẻ CCCD gắn chip',
+              hint: 'Nhập số trên giấy tờ',
               controller: _docNumberController,
               keyboardType: TextInputType.number,
-              prefixIcon: const Icon(Icons.badge_outlined, color: AppColors.textMuted),
+              prefixIcon: const Icon(
+                Icons.badge_outlined,
+                color: AppColors.textMuted,
+              ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
           ],
-
-          // 3 Photo Upload Cards
           _buildPhotoCard(
-            title: '1. Ảnh CCCD Mặt Trước',
-            subtitle: 'Rõ họ tên, số thẻ, không bị lóa đèn flash',
-            file: _frontImage,
+            title: '1. CCCD mặt trước',
+            subtitle: 'Rõ họ tên, số thẻ và ảnh chân dung trên thẻ.',
+            localFile: _frontImage,
+            existingUrl: widget.isResubmit
+                ? state.verification?.documentFrontUrl
+                : null,
             icon: Icons.credit_card_rounded,
-            onTap: () => _showImageSourceDialog((f) => _frontImage = f),
+            onTap: () => _capture(EkycCaptureKind.idFront),
           ),
-          const SizedBox(height: 14),
-
+          const SizedBox(height: 12),
           _buildPhotoCard(
-            title: '2. Ảnh CCCD Mặt Sau',
-            subtitle: 'Rõ đặc điểm nhận dạng và mã vạch MRZ',
-            file: _backImage,
+            title: '2. CCCD mặt sau',
+            subtitle: 'Rõ thông tin, mã QR và đủ bốn góc giấy tờ.',
+            localFile: _backImage,
+            existingUrl: widget.isResubmit
+                ? state.verification?.documentBackUrl
+                : null,
             icon: Icons.credit_card_outlined,
-            onTap: () => _showImageSourceDialog((f) => _backImage = f),
+            onTap: () => _capture(EkycCaptureKind.idBack),
           ),
-          const SizedBox(height: 14),
-
+          const SizedBox(height: 12),
           _buildPhotoCard(
-            title: '3. Ảnh Chân dung Selfie',
-            subtitle: 'Chụp trực diện khuôn mặt, không đeo kính râm, đủ sáng',
-            file: _selfieImage,
+            title: '3. Ảnh chân dung',
+            subtitle: 'Nhìn thẳng, đủ sáng và không che khuất khuôn mặt.',
+            localFile: _selfieImage,
+            existingUrl: widget.isResubmit
+                ? state.verification?.selfieUrl
+                : null,
             icon: Icons.face_rounded,
-            onTap: () => _showImageSourceDialog((f) => _selfieImage = f),
+            onTap: () => _capture(EkycCaptureKind.selfie),
           ),
-          const SizedBox(height: 28),
-
+          const SizedBox(height: 22),
+          if (state.isLoading) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 8),
+            Text(
+              state.progressMessage ?? 'Đang xử lý yêu cầu...',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           SlButton(
-            text: widget.isResubmit ? 'Nộp lại hồ sơ' : 'Gửi hồ sơ duyệt eKYC',
+            text: widget.isResubmit
+                ? 'Nộp lại hồ sơ'
+                : 'Gửi yêu cầu xác thực',
             isLoading: state.isLoading,
-            onPressed: _handleSubmit,
+            onPressed: state.isLoading ? null : _handleSubmit,
           ),
         ],
       ),
     );
   }
 
+  Widget _buildIntro(SellerVerificationModel? verification) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 156,
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: const Icon(
+              Icons.verified_user_outlined,
+              size: 72,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Xác thực danh tính',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Thông tin giúp SecondLife xác minh người bán và bảo vệ giao dịch. Kết quả xác thực do hệ thống xử lý, ảnh chụp thành công không đồng nghĩa hồ sơ đã được duyệt.',
+            style: TextStyle(color: AppColors.textSecondary, height: 1.5),
+          ),
+          const SizedBox(height: 22),
+          const _PrepRow(
+            icon: Icons.credit_card_outlined,
+            text: 'Chuẩn bị CCCD còn rõ thông tin, đủ bốn góc và không bị lóa.',
+          ),
+          const SizedBox(height: 12),
+          const _PrepRow(
+            icon: Icons.face_retouching_natural,
+            text:
+                'Chụp chân dung trực diện, đủ sáng, không che khuất khuôn mặt.',
+          ),
+          const SizedBox(height: 12),
+          const _PrepRow(
+            icon: Icons.lock_outline_rounded,
+            text:
+                'Ảnh và dữ liệu định danh chỉ được gửi tới Backend để xử lý xác thực.',
+          ),
+          const SizedBox(height: 24),
+          const _EkycProgress(
+            frontReady: false,
+            backReady: false,
+            selfieReady: false,
+          ),
+          const SizedBox(height: 24),
+          SlButton(
+            text: 'Bắt đầu xác thực',
+            onPressed: () => setState(() => _started = true),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool _frontReady(SellerVerificationModel? verification) =>
+      _frontImage != null ||
+      (widget.isResubmit && verification?.documentFrontUrl.isNotEmpty == true);
+  bool _backReady(SellerVerificationModel? verification) =>
+      _backImage != null ||
+      (widget.isResubmit && verification?.documentBackUrl.isNotEmpty == true);
+  bool _selfieReady(SellerVerificationModel? verification) =>
+      _selfieImage != null ||
+      (widget.isResubmit && verification?.selfieUrl?.isNotEmpty == true);
+
   Widget _buildPhotoCard({
     required String title,
     required String subtitle,
-    required File? file,
+    required File? localFile,
+    required String? existingUrl,
     required IconData icon,
     required VoidCallback onTap,
   }) {
+    final hasImage = localFile != null || (existingUrl?.isNotEmpty ?? false);
+    Widget preview;
+    if (localFile != null) {
+      preview = Image.file(localFile, fit: BoxFit.cover);
+    } else if (existingUrl?.isNotEmpty == true) {
+      preview = Image.network(
+        existingUrl!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => Icon(icon, color: AppColors.primary),
+      );
+    } else {
+      preview = Icon(icon, color: AppColors.primary, size: 28);
+    }
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
@@ -224,44 +308,162 @@ class _EkycCameraStepState extends ConsumerState<EkycCameraStep> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: file != null ? AppColors.success : AppColors.border,
-            width: file != null ? 1.5 : 1,
+            color: hasImage ? AppColors.success : AppColors.border,
+            width: hasImage ? 1.5 : 1,
           ),
         ),
         child: Row(
           children: [
-            Container(
-              width: 72,
-              height: 56,
-              decoration: BoxDecoration(
-                color: file != null ? null : AppColors.primaryLight,
-                borderRadius: BorderRadius.circular(10),
-                image: file != null
-                    ? DecorationImage(image: FileImage(file), fit: BoxFit.cover)
-                    : null,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: 76,
+                height: 60,
+                color: AppColors.primaryLight,
+                child: preview,
               ),
-              child: file == null
-                  ? Icon(icon, color: AppColors.primary, size: 28)
-                  : null,
             ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    hasImage
+                        ? (localFile == null
+                              ? 'Ảnh hiện tại · Chạm để thay'
+                              : 'Đã chọn · Chạm để chụp lại')
+                        : 'Chạm để chụp hoặc chọn ảnh',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: hasImage ? AppColors.success : AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ],
               ),
             ),
             Icon(
-              file != null ? Icons.check_circle : Icons.camera_alt_outlined,
-              color: file != null ? AppColors.success : AppColors.textMuted,
+              hasImage ? Icons.check_circle_rounded : Icons.camera_alt_outlined,
+              color: hasImage ? AppColors.success : AppColors.textMuted,
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _EkycProgress extends StatelessWidget {
+  const _EkycProgress({
+    required this.frontReady,
+    required this.backReady,
+    required this.selfieReady,
+  });
+
+  final bool frontReady;
+  final bool backReady;
+  final bool selfieReady;
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = ['CCCD trước', 'CCCD sau', 'Chân dung'];
+    final ready = [frontReady, backReady, selfieReady];
+    return Row(
+      children: List.generate(3, (index) {
+        return Expanded(
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    CircleAvatar(
+                      radius: 15,
+                      backgroundColor: ready[index]
+                          ? AppColors.success
+                          : AppColors.primaryLight,
+                      child: ready[index]
+                          ? const Icon(
+                              Icons.check,
+                              color: Colors.white,
+                              size: 17,
+                            )
+                          : Text(
+                              '${index + 1}',
+                              style: const TextStyle(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      labels[index],
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (index < 2)
+                Expanded(
+                  child: Container(
+                    height: 2,
+                    margin: const EdgeInsets.only(bottom: 18),
+                    color: AppColors.border,
+                  ),
+                ),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _PrepRow extends StatelessWidget {
+  const _PrepRow({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 20, color: AppColors.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

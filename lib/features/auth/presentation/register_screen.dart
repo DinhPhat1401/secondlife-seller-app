@@ -19,7 +19,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
+  String? _gender;
+  bool _acceptedTerms = false;
 
   @override
   void dispose() {
@@ -27,26 +31,38 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _emailController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final success = await ref.read(authNotifierProvider.notifier).register(
+    final success = await ref
+        .read(authNotifierProvider.notifier)
+        .register(
           fullName: _nameController.text,
           email: _emailController.text,
           password: _passwordController.text,
-          phone: _phoneController.text.trim().isNotEmpty ? _phoneController.text : null,
+          phone: _normalizePhone(_phoneController.text),
+          gender: _gender,
         );
 
     if (success && mounted) {
       // Send verification email OTP
       try {
-        await ref.read(authNotifierProvider.notifier).sendEmailOtp(_emailController.text);
+        await ref
+            .read(authNotifierProvider.notifier)
+            .sendEmailOtp(_emailController.text);
       } catch (_) {}
       if (mounted) {
-        context.go('/verify-email', extra: _emailController.text);
+        context.go(
+          '/verify-email',
+          extra: {
+            'email': _emailController.text,
+            'continueToSellerOnboarding': true,
+          },
+        );
       }
     } else if (mounted) {
       final error = ref.read(authNotifierProvider).errorMessage;
@@ -62,18 +78,24 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     }
   }
 
+  String _normalizePhone(String input) {
+    final compact = input.replaceAll(RegExp(r'\s+'), '');
+    return compact.startsWith('+84') ? '0${compact.substring(3)}' : compact;
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Đăng ký tài khoản'),
-      ),
+      appBar: AppBar(title: const Text('Đăng ký tài khoản')),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 24.0,
+              vertical: 16.0,
+            ),
             child: Form(
               key: _formKey,
               child: Column(
@@ -92,12 +114,22 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
                   // Full Name
                   SlTextField(
-                    label: 'Họ và tên',
+                    label: 'Họ và tên *',
                     hint: 'Nguyễn Văn A',
                     controller: _nameController,
-                    prefixIcon: const Icon(Icons.person_outline_rounded, color: AppColors.textMuted),
+                    prefixIcon: const Icon(
+                      Icons.person_outline_rounded,
+                      color: AppColors.textMuted,
+                    ),
                     validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'Vui lòng nhập họ và tên';
+                      final value = v?.trim() ?? '';
+                      if (value.length < 2 || value.length > 100) {
+                        return 'Họ tên phải từ 2 đến 100 ký tự';
+                      }
+                      if (RegExp(r'\d').hasMatch(value) ||
+                          value.split(RegExp(r'\s+')).length < 2) {
+                        return 'Họ và tên cần ít nhất 2 từ và không chứa số';
+                      }
                       return null;
                     },
                   ),
@@ -105,14 +137,22 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
                   // Email
                   SlTextField(
-                    label: 'Email',
+                    label: 'Email *',
                     hint: 'nguoiban@example.com',
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
-                    prefixIcon: const Icon(Icons.email_outlined, color: AppColors.textMuted),
+                    prefixIcon: const Icon(
+                      Icons.email_outlined,
+                      color: AppColors.textMuted,
+                    ),
                     validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'Vui lòng nhập email';
-                      if (!v.contains('@')) return 'Email không đúng định dạng';
+                      if (v == null || v.trim().isEmpty)
+                        return 'Vui lòng nhập email';
+                      if (!RegExp(
+                        r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                      ).hasMatch(v.trim())) {
+                        return 'Email không đúng định dạng';
+                      }
                       return null;
                     },
                   ),
@@ -120,13 +160,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
                   // Phone
                   SlTextField(
-                    label: 'Số điện thoại',
+                    label: 'Số điện thoại *',
                     hint: '0912345678',
                     controller: _phoneController,
                     keyboardType: TextInputType.phone,
-                    prefixIcon: const Icon(Icons.phone_outlined, color: AppColors.textMuted),
+                    prefixIcon: const Icon(
+                      Icons.phone_outlined,
+                      color: AppColors.textMuted,
+                    ),
                     validator: (v) {
-                      if (v != null && v.isNotEmpty && v.length < 9) {
+                      if (v == null || v.trim().isEmpty) {
+                        return 'Vui lòng nhập số điện thoại';
+                      }
+                      if (!RegExp(
+                        r'^(0|\+84)(3|5|7|8|9)[0-9]{8}$',
+                      ).hasMatch(v.trim().replaceAll(RegExp(r'\s+'), ''))) {
                         return 'Số điện thoại không hợp lệ';
                       }
                       return null;
@@ -134,27 +182,131 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                   const SizedBox(height: 16),
 
+                  Text(
+                    'Giới tính (không bắt buộc)',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children:
+                        [('MALE', 'Nam'), ('FEMALE', 'Nữ'), ('OTHER', 'Khác')]
+                            .map(
+                              (option) => ChoiceChip(
+                                label: Text(option.$2),
+                                selected: _gender == option.$1,
+                                onSelected: (selected) => setState(() {
+                                  _gender = selected ? option.$1 : null;
+                                }),
+                              ),
+                            )
+                            .toList(),
+                  ),
+                  const SizedBox(height: 16),
+
                   // Password
                   SlTextField(
                     label: 'Mật khẩu',
-                    hint: 'Tối thiểu 6 ký tự',
+                    hint:
+                        'Ít nhất 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt',
                     controller: _passwordController,
                     obscureText: _obscurePassword,
-                    prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.textMuted),
+                    prefixIcon: const Icon(
+                      Icons.lock_outline_rounded,
+                      color: AppColors.textMuted,
+                    ),
                     suffixIcon: IconButton(
                       icon: Icon(
-                        _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
                         color: AppColors.textMuted,
                       ),
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
                     ),
                     validator: (v) {
-                      if (v == null || v.isEmpty) return 'Vui lòng nhập mật khẩu';
-                      if (v.length < 6) return 'Mật khẩu tối thiểu 6 ký tự';
+                      if (v == null || v.isEmpty)
+                        return 'Vui lòng nhập mật khẩu';
+                      if (v.length > 72 ||
+                          !RegExp(
+                            r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$',
+                          ).hasMatch(v)) {
+                        return 'Cần ít nhất 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt';
+                      }
                       return null;
                     },
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 16),
+                  SlTextField(
+                    label: 'Xác nhận mật khẩu *',
+                    hint: 'Nhập lại mật khẩu',
+                    controller: _confirmPasswordController,
+                    obscureText: _obscureConfirmPassword,
+                    prefixIcon: const Icon(
+                      Icons.lock_outline_rounded,
+                      color: AppColors.textMuted,
+                    ),
+                    suffixIcon: IconButton(
+                      tooltip: _obscureConfirmPassword
+                          ? 'Hiện mật khẩu'
+                          : 'Ẩn mật khẩu',
+                      icon: Icon(
+                        _obscureConfirmPassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        color: AppColors.textMuted,
+                      ),
+                      onPressed: () => setState(
+                        () =>
+                            _obscureConfirmPassword = !_obscureConfirmPassword,
+                      ),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.isEmpty)
+                        return 'Vui lòng xác nhận mật khẩu';
+                      if (value != _passwordController.text)
+                        return 'Mật khẩu xác nhận không khớp';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  FormField<bool>(
+                    initialValue: _acceptedTerms,
+                    validator: (_) => _acceptedTerms
+                        ? null
+                        : 'Vui lòng đồng ý với Quy chế hoạt động và Cam kết Escrow',
+                    builder: (field) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CheckboxListTile(
+                          value: _acceptedTerms,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text(
+                            'Tôi đồng ý với Quy chế hoạt động & Cam kết kiểm định Escrow của SecondLife.',
+                          ),
+                          onChanged: (value) => setState(() {
+                            _acceptedTerms = value ?? false;
+                            field.didChange(_acceptedTerms);
+                          }),
+                        ),
+                        if (field.hasError)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 12),
+                            child: Text(
+                              field.errorText!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
 
                   // Submit
                   SlButton(
@@ -168,9 +320,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Text('Đã có tài khoản? ', style: TextStyle(color: AppColors.textSecondary)),
+                      const Text(
+                        'Đã có tài khoản? ',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
                       GestureDetector(
-                        onTap: () => context.pop(),
+                        onTap: () {
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go('/login');
+                          }
+                        },
                         child: const Text(
                           'Đăng nhập',
                           style: TextStyle(

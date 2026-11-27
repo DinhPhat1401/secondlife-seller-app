@@ -57,9 +57,11 @@ class SellerVerificationModel {
   final String documentBackUrl;
   final String? selfieUrl;
   final VerificationStatus status;
+  final String? ekycStatus;
   final String? rejectionReason;
   final String? reasonCodeDescription;
   final String? submittedAt;
+  final String? reviewedAt;
   final int resubmissionCount;
 
   SellerVerificationModel({
@@ -73,9 +75,11 @@ class SellerVerificationModel {
     required this.documentBackUrl,
     this.selfieUrl,
     required this.status,
+    this.ekycStatus,
     this.rejectionReason,
     this.reasonCodeDescription,
     this.submittedAt,
+    this.reviewedAt,
     this.resubmissionCount = 0,
   });
 
@@ -91,9 +95,11 @@ class SellerVerificationModel {
       documentBackUrl: json['documentBackUrl'] ?? '',
       selfieUrl: json['selfieUrl'],
       status: VerificationStatus.fromString(json['status'] as String?),
+      ekycStatus: json['ekycStatus']?.toString(),
       rejectionReason: json['rejectionReason'] ?? json['reasonCodeDescription'],
       reasonCodeDescription: json['reasonCodeDescription'],
       submittedAt: json['submittedAt'],
+      reviewedAt: json['reviewedAt'],
       resubmissionCount: (json['resubmissionCount'] as num?)?.toInt() ?? 0,
     );
   }

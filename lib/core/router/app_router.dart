@@ -34,6 +34,14 @@ class RouterNotifier extends ChangeNotifier {
     _ref.listen<AuthState>(authNotifierProvider, (_, _) => notifyListeners());
   }
 
+  String _emailVerificationPath(AuthState authState) {
+    final email = authState.user?.email ?? '';
+    return Uri(
+      path: '/verify-email',
+      queryParameters: {'email': email, 'continueToSellerOnboarding': 'true'},
+    ).toString();
+  }
+
   String? redirect(BuildContext context, GoRouterState state) {
     if (state.matchedLocation == '/splash') {
       return null;
@@ -41,6 +49,13 @@ class RouterNotifier extends ChangeNotifier {
 
     final authState = _ref.read(authNotifierProvider);
     final isAuth = authState.isAuthenticated;
+    final isSeller = authState.user?.isSeller == true;
+    final user = authState.user;
+    final isUnauthorized = state.matchedLocation == '/unauthorized';
+    final isSellerSetupRoute =
+        state.matchedLocation == '/seller-onboarding' ||
+        state.matchedLocation == '/seller-address';
+    final isEmailVerificationRoute = state.matchedLocation == '/verify-email';
     final isAuthRoute =
         state.matchedLocation == '/login' ||
         state.matchedLocation == '/register' ||
@@ -56,14 +71,41 @@ class RouterNotifier extends ChangeNotifier {
       return null;
     }
 
+    if (isUnauthorized) return null;
+
     // 3. Unauthenticated user trying to access protected screen -> redirect to /login
-    if (!isAuth && !isAuthRoute && state.matchedLocation != '/verify-email') {
+    if (!isAuth && !isAuthRoute && !isEmailVerificationRoute) {
       return '/login';
     }
 
     // 4. Authenticated user trying to access /login or /register -> redirect to /dashboard
     if (isAuth && isAuthRoute) {
-      return '/dashboard';
+      if (authState.user?.emailVerified != true) {
+        return _emailVerificationPath(authState);
+      }
+      return isSeller ? '/dashboard' : '/seller-onboarding';
+    }
+
+    // Non-seller accounts in the seller app must resume onboarding after
+    // login/app restart rather than landing on seller tools.
+    if (isAuth &&
+        !isSeller &&
+        user?.isBuyer == true &&
+        !isSellerSetupRoute &&
+        !isEmailVerificationRoute &&
+        !isAuthRoute) {
+      if (authState.user?.emailVerified != true) {
+        return _emailVerificationPath(authState);
+      }
+      return '/seller-onboarding';
+    }
+
+    if (isAuth &&
+        !isSeller &&
+        user?.isBuyer != true &&
+        !isAuthRoute &&
+        !isEmailVerificationRoute) {
+      return '/unauthorized';
     }
 
     return null;
@@ -95,8 +137,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/verify-email',
         builder: (context, state) {
-          final email = state.extra as String? ?? '';
-          return VerifyEmailScreen(email: email);
+          final extra = state.extra;
+          final email = extra is Map<String, dynamic>
+              ? extra['email'] as String? ?? ''
+              : extra as String? ?? state.uri.queryParameters['email'] ?? '';
+          final continueToSellerOnboarding = extra is Map<String, dynamic>
+              ? extra['continueToSellerOnboarding'] as bool? ?? false
+              : state.uri.queryParameters['continueToSellerOnboarding'] ==
+                    'true';
+          return VerifyEmailScreen(
+            email: email,
+            continueToSellerOnboarding: continueToSellerOnboarding,
+          );
         },
       ),
       GoRoute(
@@ -104,8 +156,28 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const PasswordRecoveryScreen(),
       ),
       GoRoute(
+        path: '/unauthorized',
+        builder: (context, state) => const Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Tài khoản này không có quyền sử dụng ứng dụng người bán.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/dashboard',
-        builder: (context, state) => const MainShellScreen(),
+        builder: (context, state) {
+          final tabStr = state.uri.queryParameters['tab'];
+          final tab = int.tryParse(tabStr ?? '') ?? 0;
+          return MainShellScreen(initialTab: tab);
+        },
       ),
       GoRoute(
         path: '/create-listing',

@@ -52,4 +52,52 @@ class ReputationRepository {
       throw AppException(message: 'Lỗi tải lịch sử uy tín: $e');
     }
   }
+
+  /// GET /api/v1/sellers/{sellerId}/reviews/summary
+  Future<SellerReviewSummaryModel> getSellerReviewsSummary(
+    String sellerId,
+  ) async {
+    try {
+      final response = await client.get<Map<String, dynamic>>(
+        ApiEndpoints.sellerReviewsSummary(sellerId),
+      );
+      final data = response.data;
+      if (data == null) return SellerReviewSummaryModel(sellerId: sellerId);
+      final payload = data['data'] ?? data;
+      return SellerReviewSummaryModel.fromJson(payload as Map<String, dynamic>);
+    } catch (_) {
+      return SellerReviewSummaryModel(sellerId: sellerId);
+    }
+  }
+
+  /// GET /api/v1/sellers/{sellerId}/reviews
+  Future<List<SellerOrderReviewItemModel>> getSellerReviews(
+    String sellerId, {
+    int page = 0,
+    int size = 20,
+  }) async {
+    try {
+      final response = await client.get<Map<String, dynamic>>(
+        ApiEndpoints.sellerReviews(sellerId),
+        queryParameters: {'page': page, 'size': size},
+      );
+      final data = response.data;
+      if (data == null) return const [];
+      final payload = data['data'] ?? data;
+      List items = const [];
+      if (payload is Map && payload['content'] is List) {
+        items = payload['content'] as List;
+      } else if (payload is Map && payload['items'] is List) {
+        items = payload['items'] as List;
+      } else if (payload is List) {
+        items = payload;
+      }
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(SellerOrderReviewItemModel.fromJson)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
 }

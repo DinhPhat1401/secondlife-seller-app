@@ -137,6 +137,22 @@ class ShipmentRepository {
     }
   }
 
+  /// GET /api/v1/seller/return-shipping-fees/deductions
+  Future<List<ReturnShippingDeductionModel>> getReturnShippingDeductions({
+    int page = 0,
+    int size = 20,
+  }) async {
+    try {
+      final response = await client.get<dynamic>(
+        '${ApiEndpoints.returnShippingFeesDeductions}?page=$page&size=$size',
+      );
+      final list = _extractList(response.data);
+      return list.map(ReturnShippingDeductionModel.fromJson).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// GET /api/v1/shipments/{shipmentId}/return-shipping-fee
   Future<ReturnShippingFeeItemModel?> getReturnShippingFee(String shipmentId) async {
     try {

@@ -19,27 +19,45 @@ class CreateListingWizardScreen extends ConsumerWidget {
 
     return PopScope(
       canPop: state.step == 0 || state.isSubmitted,
-      onPopInvokedWithResult: (didPop, _) {
+      onPopInvokedWithResult: (didPop, _) async {
         if (!didPop && state.step > 0) {
-          ref.read(createListingNotifierProvider.notifier).goToStep(state.step - 1);
+          ref
+              .read(createListingNotifierProvider.notifier)
+              .goToStep(state.step - 1);
+        } else if (didPop) {
+          final notifier = ref.read(createListingNotifierProvider.notifier);
+          if (!state.isSubmitted) await notifier.saveDraft();
+          notifier.reset();
         }
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
-          title: const Text('Đăng Bán Đồ Gia Dụng'),
+          title: Text(
+            state.postId == null
+                ? 'Đăng Bán Đồ Gia Dụng'
+                : 'Chỉnh sửa tin đăng',
+          ),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios_new_rounded),
-            onPressed: () {
+            onPressed: () async {
               if (state.step > 0 && !state.isSubmitted) {
-                ref.read(createListingNotifierProvider.notifier).goToStep(state.step - 1);
+                ref
+                    .read(createListingNotifierProvider.notifier)
+                    .goToStep(state.step - 1);
               } else {
-                context.pop();
+                final notifier = ref.read(
+                  createListingNotifierProvider.notifier,
+                );
+                if (!state.isSubmitted) await notifier.saveDraft();
+                notifier.reset();
+                if (!context.mounted) return;
+                context.go('/dashboard');
               }
             },
           ),
           actions: [
-            if (!state.isSubmitted)
+            if (!state.isSubmitted && state.postId == null)
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
                 tooltip: 'Làm mới từ đầu',
@@ -83,20 +101,37 @@ class CreateListingWizardScreen extends ConsumerWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _buildCreditPill('Đăng bài', b.postCredits, AppColors.primary),
+                  _buildCreditPill(
+                    'Đăng bài',
+                    b.postCredits,
+                    AppColors.primary,
+                  ),
                   const SizedBox(width: 6),
-                  _buildCreditPill('Định giá', b.valuationCredits, Colors.amber.shade800),
+                  _buildCreditPill(
+                    'Định giá',
+                    b.valuationCredits,
+                    Colors.amber.shade800,
+                  ),
                   const SizedBox(width: 6),
-                  _buildCreditPill('AI Chat', b.chatCredits, Colors.blue.shade700),
+                  _buildCreditPill(
+                    'AI Chat',
+                    b.chatCredits,
+                    Colors.blue.shade700,
+                  ),
                 ],
               ),
             ),
           ),
           InkWell(
-            onTap: () => ref.read(creditNotifierProvider.notifier).fetchBalance(),
+            onTap: () =>
+                ref.read(creditNotifierProvider.notifier).fetchBalance(),
             child: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Icon(Icons.sync_rounded, size: 16, color: AppColors.textSecondary),
+              child: Icon(
+                Icons.sync_rounded,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
           const SizedBox(width: 4),
@@ -111,7 +146,11 @@ class CreateListingWizardScreen extends ConsumerWidget {
               ),
               child: const Text(
                 '+ Nạp lượt',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
               ),
             ),
           ),
@@ -131,10 +170,20 @@ class CreateListingWizardScreen extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('$label: ', style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+          Text(
+            '$label: ',
+            style: const TextStyle(
+              fontSize: 10,
+              color: AppColors.textSecondary,
+            ),
+          ),
           Text(
             '$count',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: count > 0 ? color : AppColors.error),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: count > 0 ? color : AppColors.error,
+            ),
           ),
         ],
       ),
@@ -170,51 +219,60 @@ class CreateListingWizardScreen extends ConsumerWidget {
           final isCurrent = currentStep == stepIdx;
           final isCompleted = currentStep > stepIdx;
 
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isCompleted
-                      ? AppColors.primary
-                      : isCurrent
-                          ? AppColors.primaryLight
-                          : AppColors.divider,
-                  border: Border.all(
-                    color: (isCompleted || isCurrent) ? AppColors.primary : AppColors.border,
-                    width: 1.5,
+          return Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isCompleted
+                        ? AppColors.primary
+                        : isCurrent
+                        ? AppColors.primaryLight
+                        : AppColors.divider,
+                    border: Border.all(
+                      color: (isCompleted || isCurrent)
+                          ? AppColors.primary
+                          : AppColors.border,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Center(
+                    child: isCompleted
+                        ? const Icon(Icons.check, size: 14, color: Colors.white)
+                        : Text(
+                            '${stepIdx + 1}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: isCurrent
+                                  ? AppColors.primary
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
                   ),
                 ),
-                child: Center(
-                  child: isCompleted
-                      ? const Icon(Icons.check, size: 14, color: Colors.white)
-                      : Text(
-                          '${stepIdx + 1}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isCurrent ? AppColors.primary : AppColors.textSecondary,
-                          ),
-                        ),
+                const SizedBox(height: 3),
+                Text(
+                  stepLabels[stepIdx],
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
+                    color: isCurrent
+                        ? AppColors.primary
+                        : isCompleted
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                stepLabels[stepIdx],
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                  color: isCurrent
-                      ? AppColors.primary
-                      : isCompleted
-                          ? AppColors.textPrimary
-                          : AppColors.textSecondary,
-                ),
-              ),
-            ],
+              ],
+            ),
           );
         }),
       ),

@@ -36,7 +36,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
 
     if (success && mounted) {
-      context.go('/dashboard');
+      final user = ref.read(authNotifierProvider).user;
+      if (user?.emailVerified != true) {
+        context.go('/verify-email', extra: {
+          'email': user?.email ?? _emailController.text.trim(),
+          'continueToSellerOnboarding': true,
+        });
+      } else {
+        context.go(user?.isSeller == true ? '/dashboard' : '/seller-onboarding');
+      }
     } else if (mounted) {
       final error = ref.read(authNotifierProvider).errorMessage;
       if (error != null) {

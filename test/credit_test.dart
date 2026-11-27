@@ -57,6 +57,14 @@ void main() {
       expect(quote.finalFee, 135000.0);
     });
 
+    test('does not substitute local unit prices when quote values are absent', () {
+      final quote = CreditQuoteModel.fromJson({});
+
+      expect(quote.listingUnitPrice, 0);
+      expect(quote.valuationUnitPrice, 0);
+      expect(quote.finalFee, 0);
+    });
+
     test('Parses CreditLedgerItemModel correctly', () {
       final json = {
         'id': 'led-001',

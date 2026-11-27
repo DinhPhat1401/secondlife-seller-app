@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/onboarding/domain/seller_verification_model.dart';
 import 'package:secondlife_app_seller/features/onboarding/presentation/onboarding_providers.dart';
+import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
 
 class EkycStatusView extends ConsumerWidget {
@@ -56,7 +57,9 @@ class EkycStatusView extends ConsumerWidget {
         bgColor = AppColors.warning.withValues(alpha: 0.12);
         iconData = Icons.report_problem_rounded;
         title = 'Cần nộp lại ảnh giấy tờ';
-        subtitle = verification?.rejectionReason ??
+        subtitle =
+            verification?.rejectionReason ??
+            verification?.reasonCodeDescription ??
             'Hình ảnh giấy tờ hoặc chân dung chưa đạt chuẩn (mờ, lóa sáng hoặc mất góc). Vui lòng chụp lại.';
         break;
 
@@ -65,7 +68,9 @@ class EkycStatusView extends ConsumerWidget {
         bgColor = AppColors.error.withValues(alpha: 0.12);
         iconData = Icons.cancel_rounded;
         title = 'Hồ sơ bị từ chối';
-        subtitle = verification?.rejectionReason ??
+        subtitle =
+            verification?.rejectionReason ??
+            verification?.reasonCodeDescription ??
             'Hồ sơ của bạn không đáp ứng điều kiện tiêu chuẩn người bán SecondLife.';
         break;
 
@@ -75,18 +80,36 @@ class EkycStatusView extends ConsumerWidget {
         iconData = Icons.assignment_turned_in_rounded;
         title = 'Chờ thẩm định thủ công';
         subtitle =
-            'Hồ sơ của bạn đang được chuyên viên SecondLife xem xét kỹ lưỡng. Dự kiến hoàn tất trong 2-4 giờ làm việc.';
+            'Hồ sơ đang được nhân viên kiểm tra. Nhân viên sẽ phê duyệt, từ chối hoặc yêu cầu bạn bổ sung ảnh; hãy cập nhật trạng thái để xem kết quả.';
         break;
 
-      case VerificationStatus.submitted:
       case VerificationStatus.ekycPending:
-      default:
         iconColor = AppColors.primary;
         bgColor = AppColors.primary.withValues(alpha: 0.12);
         iconData = Icons.hourglass_top_rounded;
-        title = 'Đang kiểm tra AI eKYC';
+        title = verification?.ekycStatus?.toUpperCase() == 'PROVIDER_ERROR'
+            ? 'Đang xử lý sự cố eKYC'
+            : 'Đang xử lý hồ sơ';
+        subtitle = verification?.ekycStatus?.toUpperCase() == 'PROVIDER_ERROR'
+            ? 'Cổng eKYC chưa phản hồi thành công. Hệ thống đang tự thử lại; bạn không cần gửi lại ảnh. Nếu không thể tự xử lý, hồ sơ sẽ được chuyển cho nhân viên thẩm định.'
+            : 'Hồ sơ đã được tiếp nhận. Vui lòng cập nhật trạng thái để xem kết quả mới nhất.';
+        break;
+
+      case VerificationStatus.submitted:
+        iconColor = AppColors.primary;
+        bgColor = AppColors.primary.withValues(alpha: 0.12);
+        iconData = Icons.hourglass_top_rounded;
+        title = 'Đã tiếp nhận hồ sơ';
         subtitle =
-            'Hệ thống AI đang tự động phân tích và đối soát khuôn mặt với ảnh CCCD của bạn. Vui lòng chờ giây lát.';
+            verification?.reasonCodeDescription ?? 'Hồ sơ đang chờ được xử lý.';
+        break;
+
+      case VerificationStatus.unknown:
+        iconColor = AppColors.textSecondary;
+        bgColor = AppColors.divider;
+        iconData = Icons.help_outline_rounded;
+        title = 'Chưa xác định trạng thái';
+        subtitle = 'Hãy tải lại trạng thái hồ sơ từ máy chủ.';
         break;
     }
 
@@ -160,7 +183,10 @@ class EkycStatusView extends ConsumerWidget {
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           ),
           const Divider(height: 24),
-          _buildInfoRow('Mã hồ sơ', '#${verification.id.isNotEmpty ? verification.id.substring(0, verification.id.length.clamp(0, 8)) : "---"}'),
+          _buildInfoRow(
+            'Mã hồ sơ',
+            '#${verification.id.isNotEmpty ? verification.id.substring(0, verification.id.length.clamp(0, 8)) : "---"}',
+          ),
           const SizedBox(height: 10),
           _buildInfoRow(
             'Số CCCD/CMND',
@@ -173,14 +199,24 @@ class EkycStatusView extends ConsumerWidget {
           _buildInfoRow('Trạng thái', verification.status.label),
           if (verification.submittedAt != null) ...[
             const SizedBox(height: 10),
-            _buildInfoRow('Thời gian gửi', verification.submittedAt!),
+            _buildInfoRow(
+              verification.reviewedAt != null
+                  ? 'Cập nhật gần nhất'
+                  : 'Thời gian gửi',
+              verification.reviewedAt ?? verification.submittedAt!,
+            ),
           ],
           if (verification.resubmissionCount > 0) ...[
             const SizedBox(height: 10),
-            _buildInfoRow('Số lần nộp lại', '${verification.resubmissionCount} lần'),
+            _buildInfoRow(
+              'Số lần nộp lại',
+              '${verification.resubmissionCount} lần',
+            ),
           ],
-          if (verification.rejectionReason != null &&
-              verification.rejectionReason!.isNotEmpty) ...[
+          if ((verification.rejectionReason ??
+                      verification.reasonCodeDescription)
+                  ?.isNotEmpty ==
+              true) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(12),
@@ -191,11 +227,15 @@ class EkycStatusView extends ConsumerWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.info_outline, size: 18, color: AppColors.warning),
+                  const Icon(
+                    Icons.info_outline,
+                    size: 18,
+                    color: AppColors.warning,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Lý do từ chối: ${verification.rejectionReason}',
+                      'Lý do từ hệ thống: ${verification.rejectionReason ?? verification.reasonCodeDescription}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.warning,
@@ -242,47 +282,50 @@ class EkycStatusView extends ConsumerWidget {
         if (status == VerificationStatus.approved) ...[
           SlButton(
             text: 'Vào Trang Bán Hàng',
-            icon: const Icon(Icons.dashboard_outlined, size: 20, color: Colors.white),
+            icon: const Icon(
+              Icons.dashboard_outlined,
+              size: 20,
+              color: Colors.white,
+            ),
             onPressed: () => context.go('/dashboard'),
           ),
           const SizedBox(height: 12),
           SlButton(
             text: 'Đăng Sản Phẩm Mới',
             type: SlButtonType.outline,
-            icon: const Icon(Icons.add_photo_alternate_outlined, size: 20, color: AppColors.primary),
-            onPressed: () => context.push('/create-listing'),
+            icon: const Icon(
+              Icons.add_photo_alternate_outlined,
+              size: 20,
+              color: AppColors.primary,
+            ),
+            onPressed: () {
+              ref.read(createListingNotifierProvider.notifier).reset();
+              context.push('/create-listing');
+            },
           ),
         ] else if (status == VerificationStatus.resubmitRequired) ...[
           SlButton(
             text: 'Chụp Lại Ảnh Ngay',
-            icon: const Icon(Icons.camera_alt_outlined, size: 20, color: Colors.white),
-            onPressed: () {
-              // Go to step 2 with resubmit state
-              ref.read(onboardingNotifierProvider.notifier).goToStep(2);
-            },
-          ),
-          const SizedBox(height: 12),
-          SlButton(
-            text: 'Về Trang Chủ',
-            type: SlButtonType.outline,
-            onPressed: () => context.go('/dashboard'),
+            icon: const Icon(
+              Icons.camera_alt_outlined,
+              size: 20,
+              color: Colors.white,
+            ),
+            onPressed: () => _refreshAndContinue(
+              context,
+              ref,
+              VerificationStatus.resubmitRequired,
+            ),
           ),
         ] else if (status == VerificationStatus.rejected) ...[
           SlButton(
-            text: 'Bắt Đầu Lại Từ Bước 1',
+            text: 'Tạo hồ sơ xác thực mới',
             icon: const Icon(Icons.refresh, size: 20, color: Colors.white),
-            onPressed: () {
-              ref.read(onboardingNotifierProvider.notifier).goToStep(0);
-            },
-          ),
-          const SizedBox(height: 12),
-          SlButton(
-            text: 'Về Trang Chủ',
-            type: SlButtonType.outline,
-            onPressed: () => context.go('/dashboard'),
+            onPressed: () =>
+                _refreshAndContinue(context, ref, VerificationStatus.rejected),
           ),
         ] else ...[
-          // Pending or Needs Review
+          // Pending or manual review: only refresh from the Backend.
           SlButton(
             text: 'Cập Nhật Trạng Thái',
             icon: const Icon(Icons.refresh, size: 20, color: Colors.white),
@@ -290,14 +333,29 @@ class EkycStatusView extends ConsumerWidget {
             onPressed: () =>
                 ref.read(onboardingNotifierProvider.notifier).loadState(),
           ),
-          const SizedBox(height: 12),
-          SlButton(
-            text: 'Về Trang Chủ',
-            type: SlButtonType.outline,
-            onPressed: () => context.go('/dashboard'),
-          ),
         ],
       ],
+    );
+  }
+
+  Future<void> _refreshAndContinue(
+    BuildContext context,
+    WidgetRef ref,
+    VerificationStatus expectedStatus,
+  ) async {
+    await ref.read(onboardingNotifierProvider.notifier).loadState();
+    if (!context.mounted) return;
+    final current = ref.read(onboardingNotifierProvider).verification?.status;
+    if (current == expectedStatus) {
+      ref.read(onboardingNotifierProvider.notifier).goToStep(2);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Trạng thái hồ sơ đã thay đổi. Màn hình đã được cập nhật.',
+        ),
+      ),
     );
   }
 }

@@ -7,6 +7,8 @@ import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
 import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
+import 'package:secondlife_app_seller/features/listings/presentation/seller_listings_providers.dart';
+import 'package:secondlife_app_seller/features/listings/presentation/widgets/pre_listing_inspection_sheet.dart';
 
 class Step5ReviewSubmit extends ConsumerWidget {
   const Step5ReviewSubmit({super.key});
@@ -17,6 +19,8 @@ class Step5ReviewSubmit extends ConsumerWidget {
     final creditState = ref.watch(creditNotifierProvider);
     final currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
     final hasListingCredits = creditState.balance.postCredits > 0;
+    final needsPreListing =
+        state.submitResponse?.needsPreListingInspection == true;
 
     if (state.isSubmitted) {
       return Center(
@@ -27,25 +31,39 @@ class Step5ReviewSubmit extends ConsumerWidget {
             children: [
               Container(
                 padding: const EdgeInsets.all(20),
-                decoration: const BoxDecoration(
-                  color: AppColors.successLight,
+                decoration: BoxDecoration(
+                  color: needsPreListing
+                      ? Colors.cyan.shade50
+                      : AppColors.successLight,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.check_circle_rounded,
-                  color: AppColors.success,
+                child: Icon(
+                  needsPreListing
+                      ? Icons.verified_user_outlined
+                      : Icons.check_circle_rounded,
+                  color: needsPreListing
+                      ? Colors.cyan.shade700
+                      : AppColors.success,
                   size: 64,
                 ),
               ),
               const SizedBox(height: 20),
-              const Text(
-                'Đăng Bán Thành Công!',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              Text(
+                needsPreListing
+                    ? 'Chờ Kiểm Định Hàng Giá Trị Cao'
+                    : 'Đăng Bán Thành Công!',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
-                'Bài đăng "${state.title}" đã được nộp duyệt tự động và sẵn sàng đón nhận người mua.',
+                needsPreListing
+                    ? (state.submitResponse?.message ??
+                          'Sản phẩm "${state.title}" có giá trị lớn hơn ${currencyFormat.format(state.submitResponse?.inspectionThreshold ?? state.highValueThreshold)} nên cần kiểm định trước khi hiển thị công khai. Credit đăng tin chỉ bị trừ sau khi kiểm định ĐẠT.')
+                    : 'Bài đăng "${state.title}" đã được nộp duyệt tự động và sẵn sàng đón nhận người mua.',
                 style: const TextStyle(
                   fontSize: 13,
                   color: AppColors.textSecondary,
@@ -53,16 +71,43 @@ class Step5ReviewSubmit extends ConsumerWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 28),
+              if (needsPreListing && state.postId != null) ...[
+                SlButton(
+                  text: 'Bắt Đầu Kiểm Định Trước Khi Đăng',
+                  icon: const Icon(
+                    Icons.verified_outlined,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                  onPressed: () {
+                    showPreListingInspectionSheet(
+                      context,
+                      postId: state.postId!,
+                      postTitle: state.title,
+                      postPrice: state.userPriceVnd,
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
               SlButton(
                 text: 'Về Trang Quản Lý Tin Đăng',
-                icon: const Icon(
+                type: needsPreListing
+                    ? SlButtonType.outline
+                    : SlButtonType.primary,
+                icon: Icon(
                   Icons.dashboard_outlined,
-                  color: Colors.white,
+                  color: needsPreListing ? AppColors.primary : Colors.white,
                   size: 20,
                 ),
-                onPressed: () {
+                onPressed: () async {
                   ref.read(createListingNotifierProvider.notifier).reset();
-                  context.go('/dashboard');
+                  await ref
+                      .read(sellerListingsNotifierProvider.notifier)
+                      .loadListings();
+                  if (context.mounted) {
+                    context.go('/dashboard?tab=1');
+                  }
                 },
               ),
               const SizedBox(height: 12),
@@ -136,36 +181,55 @@ class Step5ReviewSubmit extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        state.condition.label,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
+                LayoutBuilder(
+                  builder: (context, constraints) => Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryLight,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            state.condition.label,
+                            softWrap: true,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    Text(
-                      currencyFormat.format(state.userPriceVnd),
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth,
+                        ),
+                        child: Text(
+                          currencyFormat.format(state.userPriceVnd),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -316,16 +380,91 @@ class Step5ReviewSubmit extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
 
+          if (!state.highValuePolicyLoaded) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.shade200),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline, color: Colors.amber),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.highValuePolicyLoadFailed
+                          ? 'Chưa tải được chính sách ngưỡng kiểm định.'
+                          : 'Đang tải chính sách ngưỡng kiểm định…',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref
+                        .read(createListingNotifierProvider.notifier)
+                        .loadHighValuePolicy(),
+                    child: const Text('Thử lại'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+
+          if (state.isHighValueListing) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.cyan.shade50,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.cyan.shade200),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.verified_outlined,
+                    size: 20,
+                    color: Colors.cyan.shade800,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Sản phẩm giá trị cao (giá lớn hơn ${currencyFormat.format(state.highValueThreshold)}): Sau khi gửi, bài sẽ ở trạng thái Chờ kiểm định trước khi đăng. Chưa trừ credit đăng tin cho đến khi kiểm định đạt.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.cyan.shade900,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
           // Final Submit Button
           SlButton(
-            text: 'Xác Nhận Đăng Bán Ngay (-1 Credit)',
-            icon: const Icon(
-              Icons.rocket_launch_rounded,
+            text: !state.highValuePolicyLoaded
+                ? 'Cần tải chính sách kiểm định trước khi gửi'
+                : state.isHighValueListing
+                ? 'Gửi & Chuyển Sang Kiểm Định Trước Khi Đăng'
+                : 'Xác Nhận Đăng Bán Ngay (-1 Credit)',
+            icon: Icon(
+              !state.highValuePolicyLoaded
+                  ? Icons.hourglass_empty
+                  : state.isHighValueListing
+                  ? Icons.verified_user_outlined
+                  : Icons.rocket_launch_rounded,
               color: Colors.white,
               size: 20,
             ),
             isLoading: state.isLoading,
-            onPressed: hasListingCredits
+            onPressed:
+                state.highValuePolicyLoaded &&
+                    (hasListingCredits || state.isHighValueListing)
                 ? () async {
                     final success = await ref
                         .read(createListingNotifierProvider.notifier)

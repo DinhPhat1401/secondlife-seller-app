@@ -34,7 +34,10 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
   Widget build(BuildContext context) {
     final walletState = ref.watch(sellerWalletNotifierProvider);
     final wallet = walletState.wallet;
-    final currencyFormatter = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
+    final currencyFormatter = NumberFormat.currency(
+      locale: 'vi_VN',
+      symbol: 'đ',
+    );
     final dateFormatter = DateFormat('dd/MM/yyyy HH:mm');
     final hideBalance = ref.watch(hideWalletBalanceProvider);
 
@@ -56,7 +59,8 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => ref.read(sellerWalletNotifierProvider.notifier).loadWalletData(),
+        onRefresh: () =>
+            ref.read(sellerWalletNotifierProvider.notifier).loadWalletData(),
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: Column(
@@ -88,25 +92,49 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Số dư khả dụng',
-                            style: TextStyle(fontSize: 13, color: Colors.white70),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(8),
+                          const Expanded(
+                            child: Text(
+                              'Số dư khả dụng',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.white70,
+                              ),
                             ),
-                            child: const Row(
-                              children: [
-                                Icon(Icons.shield_outlined, color: Colors.white, size: 13),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Bảo chứng SecondLife',
-                                  style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-                                ),
-                              ],
+                          ),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.2),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.shield_outlined,
+                                    color: Colors.white,
+                                    size: 13,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      'Bảo chứng SecondLife',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -114,26 +142,36 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                       const SizedBox(height: 6),
                       Row(
                         children: [
-                          Text(
-                            hideBalance
-                                ? '•••••••• đ'
-                                : currencyFormatter.format(wallet?.balance ?? 0),
-                            style: const TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                          Flexible(
+                            child: Text(
+                              hideBalance
+                                  ? '•••••••• đ'
+                                  : currencyFormatter.format(
+                                      wallet?.balance ?? 0,
+                                    ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           IconButton(
                             icon: Icon(
-                              hideBalance ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                              hideBalance
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
                               color: Colors.white70,
                               size: 20,
                             ),
                             tooltip: hideBalance ? 'Hiện số dư' : 'Ẩn số dư',
                             onPressed: () {
-                              ref.read(hideWalletBalanceProvider.notifier).toggle();
+                              ref
+                                  .read(hideWalletBalanceProvider.notifier)
+                                  .toggle();
                             },
                             visualDensity: VisualDensity.compact,
                           ),
@@ -150,19 +188,32 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                               children: [
                                 const Row(
                                   children: [
-                                    Text(
-                                      'Chờ giải tỏa (Escrow)',
-                                      style: TextStyle(fontSize: 11, color: Colors.white70),
+                                    Expanded(
+                                      child: Text(
+                                        'Chờ giải tỏa (Escrow)',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
                                     ),
                                     SizedBox(width: 4),
-                                    Icon(Icons.info_outline, size: 12, color: Colors.white70),
+                                    Icon(
+                                      Icons.info_outline,
+                                      size: 12,
+                                      color: Colors.white70,
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   hideBalance
                                       ? '•••••••• đ'
-                                      : currencyFormatter.format(wallet?.pendingBalance ?? 0),
+                                      : currencyFormatter.format(
+                                          wallet?.pendingBalance ?? 0,
+                                        ),
                                   style: const TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
@@ -178,11 +229,16 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                               children: [
                                 const Text(
                                   'Tổng tiền đã rút',
-                                  style: TextStyle(fontSize: 11, color: Colors.white70),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white70,
+                                  ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  currencyFormatter.format(wallet?.totalWithdrawn ?? 0),
+                                  currencyFormatter.format(
+                                    wallet?.totalWithdrawn ?? 0,
+                                  ),
                                   style: const TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
@@ -202,14 +258,24 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.white,
                                 foregroundColor: AppColors.primary,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
                                 elevation: 0,
                               ),
-                              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                              icon: const Icon(
+                                Icons.qr_code_2_rounded,
+                                size: 18,
+                              ),
                               label: const Text(
                                 'Nạp Tiền VietQR',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                               onPressed: () {
                                 showSellerVietQrDepositSheet(context, ref);
@@ -221,24 +287,40 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                             child: OutlinedButton.icon(
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: Colors.white,
-                                side: const BorderSide(color: Colors.white, width: 1.5),
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                side: const BorderSide(
+                                  color: Colors.white,
+                                  width: 1.5,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
                               ),
-                              icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                              icon: const Icon(
+                                Icons.account_balance_wallet_outlined,
+                                size: 18,
+                              ),
                               label: const Text(
                                 'Rút Tiền Về NH',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                               onPressed: () async {
-                                final success = await WithdrawalRequestSheet.show(
-                                  context,
-                                  wallet?.balance ?? 0.0,
-                                );
+                                final success =
+                                    await WithdrawalRequestSheet.show(
+                                      context,
+                                      wallet?.balance ?? 0.0,
+                                    );
                                 if (success == true && mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
-                                      content: Text('Yêu cầu rút tiền đã được gửi! Đang chờ duyệt.'),
+                                      content: Text(
+                                        'Yêu cầu rút tiền đã được gửi! Đang chờ duyệt.',
+                                      ),
                                       backgroundColor: AppColors.success,
                                     ),
                                   );
@@ -262,7 +344,10 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                   unselectedLabelColor: AppColors.textSecondary,
                   indicatorColor: AppColors.primary,
                   indicatorWeight: 3,
-                  labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                  labelStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
                   tabs: const [
                     Tab(text: 'Biến Động Số Dư'),
                     Tab(text: 'Lịch Sử Rút Tiền'),
@@ -287,10 +372,15 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                         return ListView.separated(
                           padding: const EdgeInsets.all(16),
                           itemCount: sortedTxs.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
                           itemBuilder: (ctx, idx) {
                             final tx = sortedTxs[idx];
-                            return _buildTransactionCard(tx, currencyFormatter, dateFormatter);
+                            return _buildTransactionCard(
+                              tx,
+                              currencyFormatter,
+                              dateFormatter,
+                            );
                           },
                         );
                       },
@@ -307,10 +397,15 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                         return ListView.separated(
                           padding: const EdgeInsets.all(16),
                           itemCount: sortedWds.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
                           itemBuilder: (ctx, idx) {
                             final wd = sortedWds[idx];
-                            return _buildWithdrawalCard(wd, currencyFormatter, dateFormatter);
+                            return _buildWithdrawalCard(
+                              wd,
+                              currencyFormatter,
+                              dateFormatter,
+                            );
                           },
                         );
                       },
@@ -330,9 +425,19 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.receipt_long_outlined, size: 48, color: AppColors.textMuted),
+          const Icon(
+            Icons.receipt_long_outlined,
+            size: 48,
+            color: AppColors.textMuted,
+          ),
           const SizedBox(height: 12),
-          Text(message, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+          Text(
+            message,
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppColors.textSecondary,
+            ),
+          ),
         ],
       ),
     );
@@ -382,7 +487,10 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                 const SizedBox(height: 4),
                 Text(
                   dateFormatter.format(tx.createdAt),
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ],
             ),
@@ -402,7 +510,10 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
               if (tx.balanceAfter != null)
                 Text(
                   'Dư: ${currencyFormatter.format(tx.balanceAfter)}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textMuted,
+                  ),
                 ),
             ],
           ),
@@ -452,7 +563,10 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
             children: [
               Text(
                 '${wd.bankCode} • ${wd.accountNumber}',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -474,7 +588,10 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
           const SizedBox(height: 4),
           Text(
             wd.accountHolderName,
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 8),
           Row(
@@ -482,7 +599,10 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
             children: [
               Text(
                 dateFormatter.format(wd.createdAt),
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textMuted,
+                ),
               ),
               Text(
                 currencyFormatter.format(wd.amount),
@@ -504,12 +624,19 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.info_outline, size: 14, color: AppColors.error),
+                  const Icon(
+                    Icons.info_outline,
+                    size: 14,
+                    color: AppColors.error,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       'Lý do: ${wd.adminNote!}',
-                      style: const TextStyle(fontSize: 11, color: AppColors.error),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.error,
+                      ),
                     ),
                   ),
                 ],

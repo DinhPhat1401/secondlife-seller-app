@@ -5,18 +5,37 @@ import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../orders/presentation/screens/seller_orders_screen.dart';
 import '../../profile/presentation/screens/seller_profile_screen.dart';
+import '../../profile/presentation/profile_providers.dart';
 import '../../listings/presentation/screens/seller_listings_screen.dart';
+import '../../listings/presentation/create_listing_providers.dart';
 import 'dashboard_tab.dart';
 
 class MainShellScreen extends ConsumerStatefulWidget {
-  const MainShellScreen({super.key});
+  final int initialTab;
+  const MainShellScreen({super.key, this.initialTab = 0});
 
   @override
   ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
 }
 
 class _MainShellScreenState extends ConsumerState<MainShellScreen> {
-  int _currentIndex = 0;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialTab;
+  }
+
+  @override
+  void didUpdateWidget(covariant MainShellScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab) {
+      setState(() {
+        _currentIndex = widget.initialTab;
+      });
+    }
+  }
 
   final List<Widget> _tabs = [
     const DashboardTab(),
@@ -27,10 +46,27 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final profileState = ref.watch(profileNotifierProvider);
+    final pickup = profileState.pickupAddress;
+    final hasPickupAddress = pickup != null &&
+        pickup.address.trim().isNotEmpty &&
+        pickup.latitude.isFinite &&
+        pickup.longitude.isFinite &&
+        pickup.latitude != 0 &&
+        pickup.longitude != 0;
+    if (!profileState.isLoading && profileState.profile != null &&
+        !hasPickupAddress && !_addressPromptOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_addressPromptOpen) _promptForPickupAddress(profileState);
+      });
+    }
     return ResponsiveNavigationScaffold(
       body: IndexedStack(index: _currentIndex, children: _tabs),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => context.push('/create-listing'),
+        onPressed: () {
+          ref.read(createListingNotifierProvider.notifier).reset();
+          context.push('/create-listing');
+        },
         backgroundColor: AppColors.primary,
         elevation: 3,
         shape: const CircleBorder(),
@@ -114,6 +150,59 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
         ),
       ),
     );
+  }
+
+  bool _addressPromptOpen = false;
+
+  Future<void> _promptForPickupAddress(ProfileState profileState) async {
+    _addressPromptOpen = true;
+    final shouldSet = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Cần thiết lập địa chỉ lấy hàng'),
+          content: const Text(
+            'Địa chỉ lấy hàng có tọa độ giúp hệ thống tính phí vận chuyển chính xác. '
+            'Bạn cần thiết lập địa chỉ trước khi đăng bán sản phẩm.',
+          ),
+          actions: [
+            FilledButton.icon(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('Thiết lập địa chỉ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (shouldSet == true) {
+      final profile = profileState.profile;
+      final selected = await context.push<Map<String, dynamic>>(
+        '/seller-address',
+        extra: {
+          'initialLat': profileState.pickupAddress?.latitude ?? profile?.latitude,
+          'initialLng': profileState.pickupAddress?.longitude ?? profile?.longitude,
+          'initialAddress': profileState.pickupAddress?.address ?? profile?.streetAddress,
+        },
+      );
+      final lat = (selected?['latitude'] as num?)?.toDouble();
+      final lng = (selected?['longitude'] as num?)?.toDouble();
+      if (lat != null && lng != null) {
+        final saved = await ref.read(profileNotifierProvider.notifier)
+            .updatePickupAddress(lat: lat, lng: lng);
+        if (mounted && !saved) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ref.read(profileNotifierProvider).errorMessage ??
+                'Không thể lưu địa chỉ lấy hàng. Vui lòng thử lại.'),
+          ));
+        }
+      }
+      await ref.read(profileNotifierProvider.notifier).loadProfile();
+    }
+    _addressPromptOpen = false;
   }
 
   Widget _buildNavItem(

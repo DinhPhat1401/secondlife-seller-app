@@ -177,3 +177,73 @@ class ReputationHistoryItemModel {
     return scoreAfter! - scoreBefore!;
   }
 }
+
+class SellerReviewSummaryModel {
+  final String sellerId;
+  final double averageRating;
+  final int totalReviews;
+  final Map<int, int> ratingCounts;
+
+  const SellerReviewSummaryModel({
+    required this.sellerId,
+    this.averageRating = 0.0,
+    this.totalReviews = 0,
+    this.ratingCounts = const {},
+  });
+
+  factory SellerReviewSummaryModel.fromJson(Map<String, dynamic> json) {
+    final counts = <int, int>{};
+    final rawCounts = json['ratingCounts'];
+    if (rawCounts is Map) {
+      rawCounts.forEach((key, value) {
+        final star = int.tryParse(key.toString());
+        if (star != null) {
+          counts[star] = (value as num?)?.toInt() ?? 0;
+        }
+      });
+    }
+    return SellerReviewSummaryModel(
+      sellerId: json['sellerId']?.toString() ?? '',
+      averageRating: (json['averageRating'] as num?)?.toDouble() ?? 0.0,
+      totalReviews: (json['totalReviews'] as num?)?.toInt() ?? 0,
+      ratingCounts: counts,
+    );
+  }
+}
+
+class SellerOrderReviewItemModel {
+  final String id;
+  final String buyerName;
+  final String? productTitle;
+  final int rating;
+  final String comment;
+  final List<String> tags;
+  final DateTime? createdAt;
+
+  const SellerOrderReviewItemModel({
+    required this.id,
+    required this.buyerName,
+    this.productTitle,
+    required this.rating,
+    this.comment = '',
+    this.tags = const [],
+    this.createdAt,
+  });
+
+  factory SellerOrderReviewItemModel.fromJson(Map<String, dynamic> json) {
+    return SellerOrderReviewItemModel(
+      id: json['id']?.toString() ?? '',
+      buyerName: json['buyerName']?.toString() ?? 'Người mua',
+      productTitle: json['productTitle']?.toString(),
+      rating: (json['rating'] as num?)?.toInt() ?? 5,
+      comment: json['comment']?.toString() ?? '',
+      tags: (json['tags'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.trim().isNotEmpty)
+          .toList(growable: false),
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'].toString())?.toLocal()
+          : null,
+    );
+  }
+}

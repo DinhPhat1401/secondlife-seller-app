@@ -33,20 +33,40 @@ class ProfileRepository {
     return SellerProfileModel.fromJson(payload as Map<String, dynamic>);
   }
 
-  Future<bool> updatePickupAddress({
-    required String address,
+  Future<SellerPickupAddressModel> updatePickupAddress({
+    required String name,
+    required String phone,
     required double lat,
     required double lng,
   }) async {
-    await client.put<Map<String, dynamic>>(
+    final response = await client.put<Map<String, dynamic>>(
       ApiEndpoints.shippingPickupAddress,
       data: {
-        'streetAddress': address,
+        'name': name,
+        'phone': phone,
         'latitude': lat,
         'longitude': lng,
       },
     );
-    return true;
+    final data = response.data;
+    if (data == null) {
+      throw AppException(message: 'Không nhận được địa chỉ kho đã lưu');
+    }
+    final payload = data['data'] ?? data;
+    return SellerPickupAddressModel.fromJson(payload as Map<String, dynamic>);
+  }
+
+  Future<SellerPickupAddressModel?> getPickupAddress() async {
+    final response = await client.get<Map<String, dynamic>>(
+      ApiEndpoints.shippingPickupAddress,
+    );
+    final data = response.data;
+    if (data == null) return null;
+    final payload = data['data'] ?? data;
+    if (payload is! Map<String, dynamic> || payload.isEmpty) return null;
+    return SellerPickupAddressModel.fromJson(
+      payload,
+    );
   }
 
   Future<bool> changePassword({

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/credits/domain/credit_models.dart';
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
@@ -20,6 +21,7 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
   late TabController _tabController;
   final _currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
   String? _purchasingPackageId;
+  final Map<String, String> _purchaseRequestIds = {};
 
   @override
   void initState() {
@@ -67,12 +69,23 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
 
     if (confirmed != true) return;
 
+    final purchaseKey = '${pkg.id}:${pkg.packageVersion}:${pkg.price}';
+    final requestId = _purchaseRequestIds.putIfAbsent(
+      purchaseKey,
+      () => const Uuid().v4(),
+    );
     setState(() => _purchasingPackageId = pkg.id);
-    final ok = await ref.read(creditNotifierProvider.notifier).purchaseTopupPackage(pkg.id);
+    final ok = await ref.read(creditNotifierProvider.notifier).purchaseTopupPackage(
+      packageId: pkg.id,
+      requestId: requestId,
+      packageVersion: pkg.packageVersion,
+      expectedPrice: pkg.price,
+    );
     if (!mounted) return;
     setState(() => _purchasingPackageId = null);
 
     if (ok) {
+      _purchaseRequestIds.remove(purchaseKey);
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(

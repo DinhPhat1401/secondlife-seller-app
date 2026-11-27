@@ -8,12 +8,14 @@ class ReturnShippingDebtState {
   final String? errorMessage;
   final SellerReturnShippingDebtModel debt;
   final List<ReturnShippingFeeItemModel> fees;
+  final List<ReturnShippingDeductionModel> deductions;
 
   const ReturnShippingDebtState({
     this.isLoading = false,
     this.errorMessage,
     this.debt = const SellerReturnShippingDebtModel(sellerId: '', outstandingDebt: 0.0),
     this.fees = const [],
+    this.deductions = const [],
   });
 
   ReturnShippingDebtState copyWith({
@@ -21,12 +23,14 @@ class ReturnShippingDebtState {
     String? errorMessage,
     SellerReturnShippingDebtModel? debt,
     List<ReturnShippingFeeItemModel>? fees,
+    List<ReturnShippingDeductionModel>? deductions,
   }) {
     return ReturnShippingDebtState(
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
       debt: debt ?? this.debt,
       fees: fees ?? this.fees,
+      deductions: deductions ?? this.deductions,
     );
   }
 }
@@ -63,10 +67,18 @@ class ReturnShippingDebtNotifier extends Notifier<ReturnShippingDebtState> {
     }
   }
 
+  Future<void> fetchDeductions() async {
+    try {
+      final deductions = await _repo.getReturnShippingDeductions();
+      state = state.copyWith(deductions: deductions);
+    } catch (_) {}
+  }
+
   Future<void> refresh() async {
     await Future.wait([
       fetchDebt(),
       fetchFees(),
+      fetchDeductions(),
     ]);
   }
 }

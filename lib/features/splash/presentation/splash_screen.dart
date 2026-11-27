@@ -61,7 +61,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     final auth = ref.read(authNotifierProvider);
 
     if (auth.isAuthenticated) {
-      context.go('/dashboard');
+      if (auth.user?.emailVerified != true) {
+        context.go('/verify-email', extra: {
+          'email': auth.user?.email ?? '',
+          'continueToSellerOnboarding': true,
+        });
+      } else {
+        context.go(auth.user?.isSeller == true ? '/dashboard' : '/seller-onboarding');
+      }
     } else {
       context.go('/login');
     }

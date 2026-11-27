@@ -13,5 +13,12 @@ final sellerUserReportRepositoryProvider = Provider<SellerUserReportRepository>(
 final sellerUserReportsProvider = FutureProvider<List<SellerUserReportModel>>((
   ref,
 ) async {
-  return ref.watch(sellerUserReportRepositoryProvider).getMine();
+  return ref.watch(sellerUserReportRepositoryProvider).getSellerDisputes();
 });
+
+final sellerDisputeDetailProvider = FutureProvider.autoDispose
+    .family<SellerUserReportModel, String>((ref, disputeId) {
+      return ref
+          .watch(sellerUserReportRepositoryProvider)
+          .getSellerDisputeDetail(disputeId);
+    });

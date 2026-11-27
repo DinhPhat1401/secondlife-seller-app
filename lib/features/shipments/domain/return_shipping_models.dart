@@ -73,3 +73,29 @@ class ReturnShippingFeeItemModel {
     }
   }
 }
+
+class ReturnShippingDeductionModel {
+  final String id;
+  final String orderId;
+  final double amount;
+  final DateTime deductedAt;
+
+  const ReturnShippingDeductionModel({
+    required this.id,
+    required this.orderId,
+    required this.amount,
+    required this.deductedAt,
+  });
+
+  factory ReturnShippingDeductionModel.fromJson(Map<String, dynamic> json) {
+    return ReturnShippingDeductionModel(
+      id: json['id']?.toString() ?? '',
+      orderId: json['orderId']?.toString() ?? '',
+      amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+      deductedAt: json['deductedAt'] != null
+          ? DateTime.tryParse(json['deductedAt'].toString())?.toLocal() ??
+                DateTime.now()
+          : DateTime.now(),
+    );
+  }
+}

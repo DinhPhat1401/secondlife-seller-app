@@ -115,9 +115,19 @@ class CreditRepository {
     return list.map((e) => TopupPackageModel.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<CreditBalanceModel> purchaseTopupPackage(String packageId) async {
+  Future<CreditBalanceModel> purchaseTopupPackage({
+    required String packageId,
+    required String requestId,
+    required int packageVersion,
+    required double expectedPrice,
+  }) async {
     final response = await client.post<Map<String, dynamic>>(
       ApiEndpoints.topupPurchase(packageId),
+      data: {
+        'requestId': requestId,
+        'packageVersion': packageVersion,
+        'expectedPrice': expectedPrice,
+      },
     );
     final payload = response.data!['data'] ?? response.data!;
     return CreditBalanceModel.fromJson(payload as Map<String, dynamic>);

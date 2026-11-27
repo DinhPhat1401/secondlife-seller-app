@@ -4,6 +4,7 @@ import 'package:secondlife_app_seller/features/auth/presentation/auth_providers.
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
 import '../data/post_repository.dart';
 import '../domain/post_models.dart';
+import 'seller_listings_providers.dart';
 
 final postRepositoryProvider = Provider<PostRepository>((ref) {
   final client = ref.watch(apiClientProvider);
@@ -25,6 +26,7 @@ class CreateListingState {
   final String? itemId;
   final String brand;
   final String model;
+  final double purchasePriceVnd;
   final int purchaseYear;
   final String purchaseTimeNote;
   final ApplianceCondition condition;
@@ -32,8 +34,14 @@ class CreateListingState {
   final AiPriceEstimationModel? priceEstimation;
   final double userPriceVnd;
   final ShippingPackageModel shippingPackage;
+  final String packageWeightUnit;
+  final String packageDimensionUnit;
   final bool descriptionAccepted;
   final bool isSubmitted;
+  final double highValueThreshold;
+  final bool highValuePolicyLoaded;
+  final bool highValuePolicyLoadFailed;
+  final PostSubmitResponseModel? submitResponse;
 
   const CreateListingState({
     this.step = 0,
@@ -50,6 +58,7 @@ class CreateListingState {
     this.itemId,
     this.brand = '',
     this.model = '',
+    this.purchasePriceVnd = 0.0,
     this.purchaseYear = 2024,
     this.purchaseTimeNote = '',
     this.condition = ApplianceCondition.usedGood,
@@ -57,8 +66,14 @@ class CreateListingState {
     this.priceEstimation,
     this.userPriceVnd = 0.0,
     this.shippingPackage = const ShippingPackageModel(),
+    this.packageWeightUnit = 'g',
+    this.packageDimensionUnit = 'cm',
     this.descriptionAccepted = false,
     this.isSubmitted = false,
+    this.highValueThreshold = 0.0,
+    this.highValuePolicyLoaded = false,
+    this.highValuePolicyLoadFailed = false,
+    this.submitResponse,
   });
 
   CreateListingState copyWith({
@@ -76,6 +91,7 @@ class CreateListingState {
     String? itemId,
     String? brand,
     String? model,
+    double? purchasePriceVnd,
     int? purchaseYear,
     String? purchaseTimeNote,
     ApplianceCondition? condition,
@@ -83,8 +99,14 @@ class CreateListingState {
     AiPriceEstimationModel? priceEstimation,
     double? userPriceVnd,
     ShippingPackageModel? shippingPackage,
+    String? packageWeightUnit,
+    String? packageDimensionUnit,
     bool? descriptionAccepted,
     bool? isSubmitted,
+    double? highValueThreshold,
+    bool? highValuePolicyLoaded,
+    bool? highValuePolicyLoadFailed,
+    PostSubmitResponseModel? submitResponse,
   }) {
     return CreateListingState(
       step: step ?? this.step,
@@ -101,6 +123,7 @@ class CreateListingState {
       itemId: itemId ?? this.itemId,
       brand: brand ?? this.brand,
       model: model ?? this.model,
+      purchasePriceVnd: purchasePriceVnd ?? this.purchasePriceVnd,
       purchaseYear: purchaseYear ?? this.purchaseYear,
       purchaseTimeNote: purchaseTimeNote ?? this.purchaseTimeNote,
       condition: condition ?? this.condition,
@@ -108,10 +131,21 @@ class CreateListingState {
       priceEstimation: priceEstimation ?? this.priceEstimation,
       userPriceVnd: userPriceVnd ?? this.userPriceVnd,
       shippingPackage: shippingPackage ?? this.shippingPackage,
+      packageWeightUnit: packageWeightUnit ?? this.packageWeightUnit,
+      packageDimensionUnit: packageDimensionUnit ?? this.packageDimensionUnit,
       descriptionAccepted: descriptionAccepted ?? this.descriptionAccepted,
       isSubmitted: isSubmitted ?? this.isSubmitted,
+      highValueThreshold: highValueThreshold ?? this.highValueThreshold,
+      highValuePolicyLoaded:
+          highValuePolicyLoaded ?? this.highValuePolicyLoaded,
+      highValuePolicyLoadFailed:
+          highValuePolicyLoadFailed ?? this.highValuePolicyLoadFailed,
+      submitResponse: submitResponse ?? this.submitResponse,
     );
   }
+
+  bool get isHighValueListing =>
+      highValuePolicyLoaded && userPriceVnd > highValueThreshold;
 
   bool get isLengthLessThanWidth =>
       shippingPackage.lengthCm > 0 &&
@@ -122,10 +156,28 @@ class CreateListingState {
 class CreateListingNotifier extends Notifier<CreateListingState> {
   @override
   CreateListingState build() {
+    Future.microtask(loadHighValuePolicy);
     return CreateListingState(purchaseYear: DateTime.now().year);
   }
 
   PostRepository get _repo => ref.read(postRepositoryProvider);
+
+  Future<void> loadHighValuePolicy() async {
+    state = state.copyWith(highValuePolicyLoadFailed: false);
+    try {
+      final policy = await _repo.getHighValuePolicy();
+      if (policy.thresholdPrice < 0) {
+        throw const FormatException('Ngưỡng kiểm định không hợp lệ.');
+      }
+      state = state.copyWith(
+        highValueThreshold: policy.thresholdPrice,
+        highValuePolicyLoaded: true,
+        highValuePolicyLoadFailed: false,
+      );
+    } catch (_) {
+      state = state.copyWith(highValuePolicyLoadFailed: true);
+    }
+  }
 
   void prepareExistingDraftForSubmission({
     required String postId,
@@ -135,9 +187,18 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
     required double price,
     required ShippingPackageModel shippingPackage,
     required List<String> imageUrls,
+    String? categoryId,
+    String? itemId,
+    String? brand,
+    String? model,
+    double? purchasePriceVnd,
+    int? purchaseYear,
+    String? purchaseTimeNote,
   }) {
     state = CreateListingState(
-      step: 4,
+      // FE resumes an existing draft at Step 2 (index 1). Keep the existing
+      // post and images so reopening never creates or scans a second post.
+      step: 1,
       postId: postId,
       title: title,
       description: description,
@@ -145,8 +206,21 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       userPriceVnd: price,
       shippingPackage: shippingPackage,
       existingPhotoUrls: imageUrls,
-      descriptionAccepted: true,
+      categoryId: categoryId,
+      itemId: itemId,
+      brand: brand ?? '',
+      model: model ?? '',
+      purchasePriceVnd: purchasePriceVnd ?? 0,
+      purchaseYear: purchaseYear ?? DateTime.now().year,
+      purchaseTimeNote: purchaseTimeNote ?? '',
+      descriptionAccepted: false,
+      highValueThreshold: state.highValueThreshold,
+      highValuePolicyLoaded: state.highValuePolicyLoaded,
+      highValuePolicyLoadFailed: state.highValuePolicyLoadFailed,
     );
+    if (!state.highValuePolicyLoaded) {
+      Future.microtask(loadHighValuePolicy);
+    }
   }
 
   void goToStep(int step) {
@@ -168,6 +242,7 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         'shippingLength': state.shippingPackage.lengthCm,
         'shippingWidth': state.shippingPackage.widthCm,
         'shippingHeight': state.shippingPackage.heightCm,
+        ..._packageUnitPayload(),
       };
       await _repo.updateDraft(postId: state.postId!, data: draftData);
       return true;
@@ -275,15 +350,49 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
     state = state.copyWith(userPriceVnd: price);
   }
 
+  void setPurchasePrice(double price) {
+    state = state.copyWith(purchasePriceVnd: price);
+  }
+
   void setShippingPackage(ShippingPackageModel pkg) {
     state = state.copyWith(shippingPackage: pkg);
   }
 
+  void setPackageUnits({String? weightUnit, String? dimensionUnit}) {
+    state = state.copyWith(
+      packageWeightUnit: weightUnit,
+      packageDimensionUnit: dimensionUnit,
+    );
+  }
+
+  Map<String, dynamic> _packageUnitPayload() {
+    final pkg = state.shippingPackage;
+    final weightDivisor = state.packageWeightUnit == 'kg' ? 1000 : 1;
+    final dimensionDivisor = state.packageDimensionUnit == 'm' ? 100 : 1;
+    return {
+      'packageWeightValue': pkg.weightGrams / weightDivisor,
+      'packageWeightUnit': state.packageWeightUnit,
+      'packageLengthValue': pkg.lengthCm / dimensionDivisor,
+      'packageWidthValue': pkg.widthCm / dimensionDivisor,
+      'packageHeightValue': pkg.heightCm / dimensionDivisor,
+      'packageDimensionUnit': state.packageDimensionUnit,
+    };
+  }
+
   // Step 1: Upload photos & Init Post with AI Vision
   Future<bool> initPost() async {
-    if (state.photos.length < 3) {
+    final isExistingDraft = state.postId != null;
+    if (!isExistingDraft && state.photos.length < 3) {
       state = state.copyWith(
         errorMessage: 'Vui lòng chọn ít nhất 3 ảnh thiết bị',
+      );
+      return false;
+    }
+    if (isExistingDraft &&
+        state.existingPhotoUrls.isEmpty &&
+        state.photos.length < 3) {
+      state = state.copyWith(
+        errorMessage: 'Vui lòng giữ ít nhất một ảnh sản phẩm trong bản nháp.',
       );
       return false;
     }
@@ -293,9 +402,52 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       );
       return false;
     }
+    if (!isExistingDraft && DateTime.tryParse(state.purchaseTimeNote) == null) {
+      state = state.copyWith(
+        errorMessage: 'Vui lòng chọn ngày, tháng, năm mua sản phẩm',
+      );
+      return false;
+    }
 
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
+      if (isExistingDraft) {
+        if (state.aiSessionId != null && state.aiSessionId!.isNotEmpty) {
+          state = state.copyWith(isLoading: false, errorMessage: null, step: 1);
+          return true;
+        }
+        final templateText = await _repo.getDraftQuestionTemplate(
+          state.postId!,
+        );
+        final response = await _repo.sendAiChat(
+          postId: state.postId,
+          message:
+              'Tôi đang chỉnh sửa bản nháp sản phẩm gia dụng. '
+              'Danh mục: ${state.categoryId}; loại sản phẩm: ${state.itemId}; '
+              'thương hiệu: ${state.brand}; model: ${state.model}; '
+              'tình trạng: ${state.condition.label}. '
+              'Đây là bộ câu hỏi sản phẩm đã được hệ thống chọn: '
+              '$templateText. Hãy dùng các câu hỏi này làm ngữ cảnh cho '
+              'cuộc hội thoại để hoàn thiện mô tả; không tạo lại bộ câu hỏi.',
+        );
+        if (response.sessionId == null || response.sessionId!.isEmpty) {
+          throw StateError('Không khởi tạo được phiên trợ lý AI cho bản nháp.');
+        }
+        final parsed = PostInitResponseModel.fromJson({
+          'postId': state.postId,
+          'sessionId': response.sessionId,
+          'aiInitialMessage': templateText,
+        });
+        state = state.copyWith(
+          isLoading: false,
+          aiSessionId: response.sessionId,
+          suggestedQuestions: parsed.suggestedQuestions,
+          chatMessages: const [],
+          step: 1,
+        );
+        return true;
+      }
+
       final res = await _repo.initPost(
         photos: state.photos,
         categoryId: state.categoryId,
@@ -306,7 +458,9 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       );
 
       final initialMessages = <AiChatMessageModel>[];
-      if (res.initialMessage.isNotEmpty) {
+      // When the backend returns a question template, render it as interactive
+      // survey cards below instead of duplicating the raw markdown in chat.
+      if (res.initialMessage.isNotEmpty && res.suggestedQuestions.isEmpty) {
         initialMessages.add(
           AiChatMessageModel(
             id: 'init-1',
@@ -353,10 +507,11 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
     );
 
     try {
-      final reply = await _repo.sendAiChat(
+      final response = await _repo.sendAiChat(
         sessionId: state.aiSessionId!,
         message: text.trim(),
       );
+      final reply = response.reply;
 
       final aiMsg = AiChatMessageModel(
         id: 'msg-ai-${DateTime.now().millisecondsSinceEpoch}',
@@ -367,6 +522,7 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
 
       state = state.copyWith(
         isLoading: false,
+        aiSessionId: response.sessionId,
         chatMessages: [...state.chatMessages, aiMsg],
       );
     } catch (e) {
@@ -384,8 +540,16 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
     final promptBuffer = StringBuffer();
     if (state.purchaseYear > 0)
       promptBuffer.write('Năm mua: ${state.purchaseYear}. ');
-    if (state.purchaseTimeNote.isNotEmpty)
-      promptBuffer.write('Thời gian sử dụng: ${state.purchaseTimeNote}. ');
+    if (state.purchaseTimeNote.isNotEmpty) {
+      final purchaseDate = DateTime.tryParse(state.purchaseTimeNote);
+      if (purchaseDate != null) {
+        promptBuffer.write(
+          'Ngày mua: ${purchaseDate.day.toString().padLeft(2, '0')}/${purchaseDate.month.toString().padLeft(2, '0')}/${purchaseDate.year}. ',
+        );
+      } else {
+        promptBuffer.write('Thời gian sử dụng: ${state.purchaseTimeNote}. ');
+      }
+    }
     if (extraNote != null && extraNote.isNotEmpty)
       promptBuffer.write('$extraNote. ');
     promptBuffer.write(
@@ -444,8 +608,16 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         buffer.writeln('- Tình trạng ngoại quan: ${state.condition.label}');
         if (state.purchaseYear > 0)
           buffer.writeln('- Năm mua: ${state.purchaseYear}');
-        if (state.purchaseTimeNote.isNotEmpty)
-          buffer.writeln('- Thời gian sử dụng: ${state.purchaseTimeNote}');
+        if (state.purchaseTimeNote.isNotEmpty) {
+          final purchaseDate = DateTime.tryParse(state.purchaseTimeNote);
+          if (purchaseDate != null) {
+            buffer.writeln(
+              '- Ngày mua: ${purchaseDate.day.toString().padLeft(2, '0')}/${purchaseDate.month.toString().padLeft(2, '0')}/${purchaseDate.year}',
+            );
+          } else {
+            buffer.writeln('- Thời gian sử dụng: ${state.purchaseTimeNote}');
+          }
+        }
         buffer.writeln(
           '- Tình trạng vận hành: Thiết bị hoạt động tốt, đầy đủ chức năng.',
         );
@@ -507,6 +679,16 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
   // Step 6: Submit Post (costs 1 listing credit)
   Future<bool> submitPost() async {
     if (state.postId == null) return false;
+    if (!state.highValuePolicyLoaded) {
+      await loadHighValuePolicy();
+      if (!state.highValuePolicyLoaded) {
+        state = state.copyWith(
+          errorMessage:
+              'Không thể tải chính sách giá trị cao. Hãy thử lại trước khi gửi bài.',
+        );
+        return false;
+      }
+    }
     if (state.isLengthLessThanWidth) {
       state = state.copyWith(
         errorMessage:
@@ -532,14 +714,23 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         'packageLengthCm': state.shippingPackage.lengthCm,
         'packageWidthCm': state.shippingPackage.widthCm,
         'packageHeightCm': state.shippingPackage.heightCm,
+        ..._packageUnitPayload(),
       };
 
-      await _repo.submitPost(postId: state.postId!, data: submitData);
+      final res = await _repo.submitPost(
+        postId: state.postId!,
+        data: submitData,
+      );
 
-      state = state.copyWith(isLoading: false, isSubmitted: true);
+      state = state.copyWith(
+        isLoading: false,
+        isSubmitted: true,
+        submitResponse: res,
+      );
 
-      // Refresh credits
+      // Refresh credits and seller listings
       await ref.read(creditNotifierProvider.notifier).loadInitialData();
+      await ref.read(sellerListingsNotifierProvider.notifier).loadListings();
       return true;
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
@@ -548,7 +739,15 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
   }
 
   void reset() {
-    state = CreateListingState(purchaseYear: DateTime.now().year);
+    state = CreateListingState(
+      purchaseYear: DateTime.now().year,
+      highValueThreshold: state.highValueThreshold,
+      highValuePolicyLoaded: state.highValuePolicyLoaded,
+      highValuePolicyLoadFailed: state.highValuePolicyLoadFailed,
+    );
+    if (!state.highValuePolicyLoaded) {
+      Future.microtask(loadHighValuePolicy);
+    }
   }
 }
 

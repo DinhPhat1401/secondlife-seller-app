@@ -356,11 +356,14 @@ class _ChatConversationScreenState extends ConsumerState<ChatConversationScreen>
       statusBgColor = const Color(0xFFFFEDD5);
     }
 
-    final feeSplitText = (feeSplit == 'BUYER_100' || feeSplit == 'BUYER_PAYS')
-        ? 'Người mua chịu 100%'
-        : (feeSplit == 'SELLER_100' || feeSplit == 'SELLER_PAYS')
-            ? 'Người bán chịu 100%'
-            : 'Hai bên chia đôi 50/50';
+    final buyerPct = (payload['buyerFeePercent'] as num?)?.toInt();
+    final feeSplitText = buyerPct != null
+        ? 'Người mua $buyerPct% / Người bán ${100 - buyerPct}%'
+        : (feeSplit == 'BUYER_100' || feeSplit == 'BUYER_PAYS')
+            ? 'Người mua chịu 100%'
+            : (feeSplit == 'SELLER_100' || feeSplit == 'SELLER_PAYS')
+                ? 'Người bán chịu 100%'
+                : 'Hai bên chia đôi 50/50';
 
     final currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ', decimalDigits: 0);
 

@@ -15,6 +15,7 @@ class OrderListState {
   final bool isLoading;
   final String? errorMessage;
   final OrderStatus? selectedStatus;
+  final String searchQuery;
   final List<SellerOrderModel> orders;
   final List<SellerInspectionOrderModel> inspectionOrders;
   final Map<String, List<ShipmentTrackingModel>> inspectionShipmentsByOrder;
@@ -24,6 +25,7 @@ class OrderListState {
     this.isLoading = false,
     this.errorMessage,
     this.selectedStatus,
+    this.searchQuery = '',
     this.orders = const [],
     this.inspectionOrders = const [],
     this.inspectionShipmentsByOrder = const {},
@@ -35,6 +37,7 @@ class OrderListState {
     String? errorMessage,
     OrderStatus? selectedStatus,
     bool clearStatus = false,
+    String? searchQuery,
     List<SellerOrderModel>? orders,
     List<SellerInspectionOrderModel>? inspectionOrders,
     Map<String, List<ShipmentTrackingModel>>? inspectionShipmentsByOrder,
@@ -43,10 +46,13 @@ class OrderListState {
     return OrderListState(
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
-      selectedStatus: clearStatus ? null : (selectedStatus ?? this.selectedStatus),
+      selectedStatus:
+          clearStatus ? null : (selectedStatus ?? this.selectedStatus),
+      searchQuery: searchQuery ?? this.searchQuery,
       orders: orders ?? this.orders,
       inspectionOrders: inspectionOrders ?? this.inspectionOrders,
-      inspectionShipmentsByOrder: inspectionShipmentsByOrder ?? this.inspectionShipmentsByOrder,
+      inspectionShipmentsByOrder:
+          inspectionShipmentsByOrder ?? this.inspectionShipmentsByOrder,
       homeCheckInCodes: homeCheckInCodes ?? this.homeCheckInCodes,
     );
   }
@@ -66,16 +72,23 @@ class OrderListNotifier extends Notifier<OrderListState> {
   OrderRepository get _repo => ref.read(orderRepositoryProvider);
   ShipmentRepository get _shipmentRepo => ref.read(shipmentRepositoryProvider);
 
-  Future<void> loadOrders({OrderStatus? status}) async {
+  Future<void> loadOrders({OrderStatus? status, String? query}) async {
+    final activeQuery = query ?? state.searchQuery;
     state = state.copyWith(
       isLoading: true,
       errorMessage: null,
       selectedStatus: status,
       clearStatus: status == null,
+      searchQuery: activeQuery,
     );
     try {
       final results = await Future.wait([
-        _repo.getSellerOrders(status: status, page: 0, size: 50),
+        _repo.getSellerOrders(
+          status: status,
+          query: activeQuery,
+          page: 0,
+          size: 50,
+        ),
         _repo.getSellerInspectionOrders(page: 0, size: 50),
       ]);
 
@@ -88,7 +101,6 @@ class OrderListNotifier extends Notifier<OrderListState> {
         inspectionOrders: inspPage.items,
       );
 
-      // Pre-fetch shipments for active inspection orders
       for (final insp in inspPage.items) {
         if (insp.isAtCenter) {
           loadInspectionShipments(insp.id);
@@ -99,15 +111,49 @@ class OrderListNotifier extends Notifier<OrderListState> {
     }
   }
 
-  Future<List<ShipmentTrackingModel>> loadInspectionShipments(String inspectionOrderId) async {
+  void setSearchQuery(String query) {
+    state = state.copyWith(searchQuery: query);
+  }
+
+  Future<List<ShipmentTrackingModel>> loadInspectionShipments(
+    String inspectionOrderId,
+  ) async {
     try {
-      final list = await _shipmentRepo.getInspectionShipments(inspectionOrderId);
-      final updated = Map<String, List<ShipmentTrackingModel>>.from(state.inspectionShipmentsByOrder);
+      final list = await _shipmentRepo.getInspectionShipments(
+        inspectionOrderId,
+      );
+      final updated = Map<String, List<ShipmentTrackingModel>>.from(
+        state.inspectionShipmentsByOrder,
+      );
       updated[inspectionOrderId] = list;
       state = state.copyWith(inspectionShipmentsByOrder: updated);
       return list;
     } catch (_) {
       return state.inspectionShipmentsByOrder[inspectionOrderId] ?? const [];
+    }
+  }
+
+  Future<bool> confirmOrder(String orderId) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await _repo.confirmOrder(orderId);
+      await loadOrders(status: state.selectedStatus);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> readyForPickup(String orderId) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await _repo.readyForPickup(orderId);
+      await loadOrders(status: state.selectedStatus);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
     }
   }
 
@@ -117,6 +163,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
     bool? sellerConsentZin,
     String? rejectionReason,
     String? counterFeePayer,
+    int? counterBuyerFeePercent,
     String? counterOrderType,
   }) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
@@ -127,6 +174,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
         sellerConsentZin: sellerConsentZin,
         rejectionReason: rejectionReason,
         counterFeePayer: counterFeePayer,
+        counterBuyerFeePercent: counterBuyerFeePercent,
         counterOrderType: counterOrderType,
       );
       await loadOrders(status: state.selectedStatus);
@@ -137,10 +185,50 @@ class OrderListNotifier extends Notifier<OrderListState> {
     }
   }
 
-  Future<bool> payInspectionFee(String orderId) async {
+  Future<bool> payInspectionFee(
+    String orderId, {
+    String? preListingQuoteId,
+  }) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      await _repo.payInspectionFee(orderId);
+      await _repo.payInspectionFee(
+        orderId,
+        preListingQuoteId: preListingQuoteId,
+      );
+      await loadOrders(status: state.selectedStatus);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> scheduleAppointment(
+    String orderId, {
+    required DateTime scheduledAt,
+    required String shift,
+    String? note,
+  }) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await _repo.scheduleAppointment(
+        orderId,
+        scheduledAt: scheduledAt,
+        shift: shift,
+        note: note,
+      );
+      await loadOrders(status: state.selectedStatus);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> acceptAppointmentCounter(String orderId) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await _repo.acceptAppointmentCounter(orderId);
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {
@@ -189,6 +277,18 @@ class OrderListNotifier extends Notifier<OrderListState> {
     }
   }
 
+  Future<bool> acceptFailedInspection(String orderId) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await _repo.acceptFailedInspection(orderId);
+      await loadOrders(status: state.selectedStatus);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
   Future<bool> markAsShipped(String orderId) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
@@ -201,10 +301,13 @@ class OrderListNotifier extends Notifier<OrderListState> {
     }
   }
 
-  Future<bool> cancelOrder(String orderId, [String? reason]) async {
+  Future<bool> cancelOrder(
+    String orderId, [
+    String reasonCode = 'SELLER_CANNOT_FULFILL',
+  ]) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      await _repo.cancelOrder(orderId, reason);
+      await _repo.cancelOrder(orderId, reasonCode);
       await loadOrders(status: state.selectedStatus);
       return true;
     } catch (e) {

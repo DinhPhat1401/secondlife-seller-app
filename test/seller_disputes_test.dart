@@ -57,8 +57,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Khiếu nại của tôi'), findsOneWidget);
-      expect(find.text('Bạn chưa có khiếu nại nào.'), findsOneWidget);
+      expect(find.text('Tranh Chấp Đơn Hàng'), findsOneWidget);
+      expect(
+        find.text('Tuyệt vời! Bạn hiện không có đơn hàng nào bị khiếu nại.'),
+        findsOneWidget,
+      );
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(tester.takeException(), isNull, reason: 'Viewport $viewport');
       await tester.pumpWidget(const SizedBox.shrink());

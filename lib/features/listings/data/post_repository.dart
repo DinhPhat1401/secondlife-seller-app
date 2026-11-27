@@ -99,14 +99,17 @@ class PostRepository {
     return PostInitResponseModel.fromJson(payload as Map<String, dynamic>);
   }
 
-  Future<String> sendAiChat({
-    required String sessionId,
+  Future<({String? sessionId, String reply})> sendAiChat({
+    String? sessionId,
+    String? postId,
     required String message,
   }) async {
-    final formData = FormData.fromMap({
-      'sessionId': sessionId,
+    final fields = <String, dynamic>{
       'message': message,
-    });
+      if (sessionId != null) 'sessionId': sessionId,
+      if (postId != null) 'postId': postId,
+    };
+    final formData = FormData.fromMap(fields);
 
     final response = await client.post<dynamic>(
       ApiEndpoints.aiChat,
@@ -123,9 +126,13 @@ class PostRepository {
       final payload = data['data'] ?? data;
       final reply =
           payload['reply'] ?? payload['message'] ?? payload['response'] ?? '';
-      return reply.toString();
+      final returnedSessionId = payload['sessionId']?.toString();
+      return (
+        sessionId: returnedSessionId ?? sessionId,
+        reply: reply.toString(),
+      );
     } else if (data is String) {
-      return data;
+      return (sessionId: sessionId, reply: data);
     }
     throw AppException(message: 'Không nhận được phản hồi từ AI');
   }
@@ -276,18 +283,100 @@ class PostRepository {
     }
   }
 
-  /// GET /api/v1/posts/my-posts/{id}/item
-  Future<Map<String, dynamic>?> getMyPostItemSpecs(String postId) async {
-    try {
-      final response = await client.get<Map<String, dynamic>>(
-        ApiEndpoints.myPostItem(postId),
+  /// PATCH /api/v1/posts/my-posts/{id}/item (reclassify item)
+  Future<void> reclassifyPostItem({
+    required String postId,
+    required String itemId,
+  }) async {
+    await client.patch<Map<String, dynamic>>(
+      ApiEndpoints.myPostItem(postId),
+      data: {'itemId': itemId},
+    );
+  }
+
+  /// PUT /api/v1/posts/{id}/shipping-package
+  Future<void> updateShippingPackage({
+    required String postId,
+    required int weightGrams,
+    required int lengthCm,
+    required int widthCm,
+    required int heightCm,
+  }) async {
+    await client.put<Map<String, dynamic>>(
+      ApiEndpoints.postShippingPackage(postId),
+      data: {
+        'weightGrams': weightGrams,
+        'lengthCm': lengthCm,
+        'widthCm': widthCm,
+        'heightCm': heightCm,
+      },
+    );
+  }
+
+  /// GET /api/v1/inspection/high-value-policy
+  Future<HighValuePolicyModel> getHighValuePolicy() async {
+    final response = await client.get<Map<String, dynamic>>(
+      ApiEndpoints.inspectionHighValuePolicy,
+    );
+    if (response.data == null) {
+      throw const FormatException(
+        'Máy chủ chưa trả về chính sách ngưỡng kiểm định.',
       );
-      if (response.data == null) return null;
-      final payload = response.data!['data'] ?? response.data!;
-      return payload as Map<String, dynamic>?;
-    } catch (e) {
-      return null;
     }
+    return HighValuePolicyModel.fromJson(response.data!);
+  }
+
+  /// GET /api/v1/inspection/centers
+  Future<List<Map<String, dynamic>>> getInspectionCenters() async {
+    try {
+      final response = await client.get<dynamic>(
+        ApiEndpoints.inspectionCenters,
+      );
+      final raw = response.data;
+      final list = raw is List
+          ? raw
+          : (raw is Map ? (raw['data'] ?? raw['items'] ?? const []) : const []);
+      if (list is List) {
+        return list.whereType<Map<String, dynamic>>().toList();
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// POST /api/v1/inspection/posts/{postId}/pre-listing/quote
+  Future<PreListingQuoteModel> getPreListingQuote({
+    required String postId,
+    required String orderType, // AT_HOME | AT_CENTER
+  }) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.preListingQuote(postId),
+      data: {'orderType': orderType},
+    );
+    if (response.data == null) {
+      throw AppException(message: 'Không nhận được báo giá kiểm định trước.');
+    }
+    return PreListingQuoteModel.fromJson(response.data!);
+  }
+
+  /// POST /api/v1/inspection/posts/{postId}/pre-listing/confirm
+  Future<Map<String, dynamic>> confirmPreListingInspection({
+    required String postId,
+    required String quoteId,
+    bool sellerConsentZin = true,
+  }) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.preListingConfirm(postId),
+      data: {'quoteId': quoteId, 'sellerConsentZin': sellerConsentZin},
+    );
+    final data = response.data;
+    if (data == null) {
+      throw AppException(message: 'Xác nhận kiểm định trước thất bại.');
+    }
+    return (data['data'] is Map<String, dynamic>
+        ? data['data'] as Map<String, dynamic>
+        : data);
   }
 
   Future<void> updateDraft({
@@ -311,6 +400,22 @@ class PostRepository {
     return data;
   }
 
+  Future<String> getDraftQuestionTemplate(String postId) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.draftQuestionTemplate(postId),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw AppException(message: 'Không tải được bộ câu hỏi sản phẩm.');
+    }
+    final payload = data['data'] ?? data;
+    final templateText = (payload['templateText'] ?? '').toString().trim();
+    if (templateText.isEmpty) {
+      throw AppException(message: 'Bộ câu hỏi sản phẩm hiện đang trống.');
+    }
+    return templateText;
+  }
+
   Future<PostSubmitResponseModel> submitPost({
     required String postId,
     required Map<String, dynamic> data,
@@ -327,42 +432,76 @@ class PostRepository {
     return PostSubmitResponseModel.fromJson(payload as Map<String, dynamic>);
   }
 
+  Future<void> publishInspectedPost(String postId) async {
+    await client.post<Map<String, dynamic>>(
+      ApiEndpoints.publishInspectedPost(postId),
+    );
+  }
+
   Future<List<SellerListingItemModel>> getMyPosts({
     String? status,
     int page = 0,
     int size = 20,
   }) async {
-    final queryParams = <String, dynamic>{'page': page, 'size': size};
-    if (status != null && status.isNotEmpty && status != 'ALL') {
-      queryParams['status'] = status;
-    }
+    final listings = <SellerListingItemModel>[];
+    var currentPage = page;
+    var isLastPage = false;
 
-    final response = await client.get<Map<String, dynamic>>(
-      ApiEndpoints.myPosts,
-      queryParameters: queryParams,
-    );
-
-    final data = response.data;
-    List<dynamic> list = [];
-    if (data != null) {
-      if (data['content'] is List) {
-        list = data['content'] as List;
-      } else if (data['data'] is List) {
-        list = data['data'] as List;
-      } else if (data['items'] is List) {
-        list = data['items'] as List;
+    while (!isLastPage) {
+      final queryParams = <String, dynamic>{
+        'page': currentPage,
+        'size': size,
+        'sort': 'createdAt,desc',
+      };
+      if (status != null && status.isNotEmpty && status != 'ALL') {
+        queryParams['status'] = status;
       }
-    }
-    return list
-        .map(
+
+      final response = await client.get<Map<String, dynamic>>(
+        ApiEndpoints.myPosts,
+        queryParameters: queryParams,
+      );
+
+      final responseData = response.data;
+      final pageData = responseData?['data'] is Map<String, dynamic>
+          ? responseData!['data'] as Map<String, dynamic>
+          : responseData;
+
+      List<dynamic> pageItems = [];
+      if (pageData != null) {
+        if (pageData['items'] is List) {
+          pageItems = pageData['items'] as List;
+        } else if (pageData['content'] is List) {
+          pageItems = pageData['content'] as List;
+        } else if (pageData['data'] is List) {
+          pageItems = pageData['data'] as List;
+        }
+      }
+
+      listings.addAll(
+        pageItems.map(
           (item) =>
               SellerListingItemModel.fromJson(item as Map<String, dynamic>),
-        )
-        .toList();
+        ),
+      );
+
+      final serverLastPage = pageData?['isLast'] ?? pageData?['last'];
+      isLastPage = serverLastPage is bool
+          ? serverLastPage
+          : pageItems.length < size;
+      currentPage++;
+    }
+
+    return listings;
   }
 
   Future<bool> deletePost(String postId) async {
     await client.delete<void>(ApiEndpoints.postDelete(postId));
+    return true;
+  }
+
+  Future<bool> deleteDraft(String postId) async {
+    await client.delete<void>(ApiEndpoints.postDraft(postId));
     return true;
   }
 

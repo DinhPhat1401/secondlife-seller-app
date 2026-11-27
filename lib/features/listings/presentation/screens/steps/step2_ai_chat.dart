@@ -18,6 +18,7 @@ class Step2AiChat extends ConsumerStatefulWidget {
 
 class _Step2AiChatState extends ConsumerState<Step2AiChat> {
   final _chatInputController = TextEditingController();
+  final Map<int, TextEditingController> _answerControllers = {};
   final _titleController = TextEditingController();
   final _descController = TextEditingController();
 
@@ -25,6 +26,8 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
   final _lengthController = TextEditingController();
   final _widthController = TextEditingController();
   final _heightController = TextEditingController();
+  String _weightUnit = 'g';
+  String _dimensionUnit = 'cm';
 
   final _chatScrollController = ScrollController();
   bool _previewMarkdown = false;
@@ -34,7 +37,13 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     {'name': 'Lò vi sóng', 'w': 12000, 'l': 50, 'wid': 40, 'h': 35},
     {'name': 'Quạt cây đứng', 'w': 5000, 'l': 45, 'wid': 45, 'h': 85},
     {'name': 'Máy hút bụi', 'w': 4000, 'l': 40, 'wid': 30, 'h': 30},
-    {'name': 'Máy giặt / Tủ lạnh mini', 'w': 28000, 'l': 60, 'wid': 60, 'h': 85},
+    {
+      'name': 'Máy giặt / Tủ lạnh mini',
+      'w': 28000,
+      'l': 60,
+      'wid': 60,
+      'h': 85,
+    },
   ];
 
   @override
@@ -45,15 +54,32 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     _descController.text = state.description;
 
     final pkg = state.shippingPackage;
-    _weightController.text = pkg.weightGrams > 0 ? pkg.weightGrams.toString() : '2500';
-    _lengthController.text = pkg.lengthCm > 0 ? pkg.lengthCm.toString() : '30';
-    _widthController.text = pkg.widthCm > 0 ? pkg.widthCm.toString() : '25';
-    _heightController.text = pkg.heightCm > 0 ? pkg.heightCm.toString() : '20';
+    _weightUnit = state.packageWeightUnit;
+    _dimensionUnit = state.packageDimensionUnit;
+    _weightController.text = _formatInput(
+      pkg.weightGrams / (_weightUnit == 'kg' ? 1000 : 1),
+      _weightUnit == 'kg' ? 3 : 0,
+    );
+    _lengthController.text = _formatInput(
+      pkg.lengthCm / (_dimensionUnit == 'm' ? 100 : 1),
+      _dimensionUnit == 'm' ? 2 : 0,
+    );
+    _widthController.text = _formatInput(
+      pkg.widthCm / (_dimensionUnit == 'm' ? 100 : 1),
+      _dimensionUnit == 'm' ? 2 : 0,
+    );
+    _heightController.text = _formatInput(
+      pkg.heightCm / (_dimensionUnit == 'm' ? 100 : 1),
+      _dimensionUnit == 'm' ? 2 : 0,
+    );
   }
 
   @override
   void dispose() {
     _chatInputController.dispose();
+    for (final controller in _answerControllers.values) {
+      controller.dispose();
+    }
     _titleController.dispose();
     _descController.dispose();
     _weightController.dispose();
@@ -65,12 +91,19 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
   }
 
   void _syncPackage() {
-    final w = int.tryParse(_weightController.text) ?? 2500;
-    final l = int.tryParse(_lengthController.text) ?? 30;
-    final wid = int.tryParse(_widthController.text) ?? 25;
-    final h = int.tryParse(_heightController.text) ?? 20;
+    final weightValue = double.tryParse(_weightController.text) ?? 0;
+    final lengthValue = double.tryParse(_lengthController.text) ?? 0;
+    final widthValue = double.tryParse(_widthController.text) ?? 0;
+    final heightValue = double.tryParse(_heightController.text) ?? 0;
+    final w = (weightValue * (_weightUnit == 'kg' ? 1000 : 1)).round();
+    final dimensionFactor = _dimensionUnit == 'm' ? 100 : 1;
+    final l = (lengthValue * dimensionFactor).round();
+    final wid = (widthValue * dimensionFactor).round();
+    final h = (heightValue * dimensionFactor).round();
 
-    ref.read(createListingNotifierProvider.notifier).setShippingPackage(
+    ref
+        .read(createListingNotifierProvider.notifier)
+        .setShippingPackage(
           ShippingPackageModel(
             weightGrams: w,
             lengthCm: l,
@@ -81,13 +114,79 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
   }
 
   void _applyPreset(Map<String, dynamic> p) {
+    final weightGrams = p['w'] as int;
+    final lengthCm = p['l'] as int;
+    final widthCm = p['wid'] as int;
+    final heightCm = p['h'] as int;
     setState(() {
-      _weightController.text = p['w'].toString();
-      _lengthController.text = p['l'].toString();
-      _widthController.text = p['wid'].toString();
-      _heightController.text = p['h'].toString();
+      _weightController.text = _formatInput(
+        weightGrams / (_weightUnit == 'kg' ? 1000 : 1),
+        _weightUnit == 'kg' ? 3 : 0,
+      );
+      final factor = _dimensionUnit == 'm' ? 100 : 1;
+      final digits = _dimensionUnit == 'm' ? 2 : 0;
+      _lengthController.text = _formatInput(lengthCm / factor, digits);
+      _widthController.text = _formatInput(widthCm / factor, digits);
+      _heightController.text = _formatInput(heightCm / factor, digits);
     });
     _syncPackage();
+  }
+
+  String _formatInput(double value, int decimalPlaces) {
+    if (decimalPlaces == 0) return value.round().toString();
+    return value.toStringAsFixed(decimalPlaces).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  }
+
+  String _convertUnitText(
+    String text,
+    int oldUnitsPerBase,
+    int newUnitsPerBase,
+    int decimalPlaces,
+  ) {
+    final value = double.tryParse(text);
+    if (value == null) return text;
+    return _formatInput(value * oldUnitsPerBase / newUnitsPerBase, decimalPlaces);
+  }
+
+  void _changeWeightUnit(String unit) {
+    if (unit == _weightUnit) return;
+    setState(() {
+      _weightController.text = _convertUnitText(
+        _weightController.text,
+        _weightUnit == 'kg' ? 1000 : 1,
+        unit == 'kg' ? 1000 : 1,
+        unit == 'kg' ? 3 : 0,
+      );
+      _weightUnit = unit;
+    });
+    ref.read(createListingNotifierProvider.notifier).setPackageUnits(weightUnit: unit);
+    _syncPackage();
+  }
+
+  void _changeDimensionUnit(String unit) {
+    if (unit == _dimensionUnit) return;
+    setState(() {
+      final oldFactor = _dimensionUnit == 'm' ? 100 : 1;
+      final newFactor = unit == 'm' ? 100 : 1;
+      final decimalPlaces = unit == 'm' ? 2 : 0;
+      _lengthController.text = _convertUnitText(_lengthController.text, oldFactor, newFactor, decimalPlaces);
+      _widthController.text = _convertUnitText(_widthController.text, oldFactor, newFactor, decimalPlaces);
+      _heightController.text = _convertUnitText(_heightController.text, oldFactor, newFactor, decimalPlaces);
+      _dimensionUnit = unit;
+    });
+    ref.read(createListingNotifierProvider.notifier).setPackageUnits(dimensionUnit: unit);
+    _syncPackage();
+  }
+
+  Widget _unitPicker({required String value, required List<String> units, required ValueChanged<String> onChanged}) {
+    return DropdownButtonHideUnderline(
+      child: DropdownButton<String>(
+        value: value,
+        isDense: true,
+        items: units.map((unit) => DropdownMenuItem(value: unit, child: Text(unit))).toList(),
+        onChanged: (unit) { if (unit != null) onChanged(unit); },
+      ),
+    );
   }
 
   void _sendMessage([String? quickText]) {
@@ -108,19 +207,309 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     });
   }
 
+  List<String> _answerSuggestions(String question) {
+    final exampleMatch = RegExp(r'\(([^)]*)\)').firstMatch(question);
+    if (exampleMatch != null) {
+      final examples = exampleMatch
+          .group(1)!
+          .replaceFirst(
+            RegExp(
+              r'^(?:ví\s*dụ|vd|gợi\s*ý|example)\s*[:：-]?\s*',
+              caseSensitive: false,
+            ),
+            '',
+          )
+          .split(RegExp(r'[,;]\s*'))
+          .map((answer) => answer.trim())
+          .where((answer) => answer.isNotEmpty && answer.length < 65)
+          .toList();
+      if (examples.isNotEmpty) return examples.take(6).toList();
+    }
+    final q = question.toLowerCase();
+    if (q.contains('inch') || q.contains('tivi') && q.contains('kích thước')) {
+      return [
+        '32 inch',
+        '43 inch',
+        '50 inch',
+        '55 inch',
+        '65 inch',
+        'Trên 75 inch',
+      ];
+    }
+    if (q.contains('btu') ||
+        q.contains('hp') ||
+        q.contains('công suất làm lạnh')) {
+      return [
+        '1 HP - 9000 BTU',
+        '1.5 HP - 12000 BTU',
+        '2 HP - 18000 BTU',
+        '2.5 HP - 24000 BTU',
+      ];
+    }
+    if (q.contains('dung tích') || q.contains('lít')) {
+      return ['Dưới 100 lít', '150 - 250 lít', '260 - 400 lít', 'Trên 400 lít'];
+    }
+    if (q.contains('giặt') && (q.contains('kg') || q.contains('khối lượng'))) {
+      return ['Dưới 8 kg', '8.5 - 9.5 kg', '10 - 11 kg', 'Trên 12 kg'];
+    }
+    if (q.contains('công suất') || q.contains('watt')) {
+      return ['Dưới 1000W', '1500W - 2000W', 'Trên 2000W', 'Bếp đôi 4000W'];
+    }
+    if (q.contains('inch') ||
+        q.contains('độ phân giải') ||
+        q.contains('smart tv')) {
+      return ['Full HD', 'Smart TV 4K UHD', 'QLED 4K', 'OLED'];
+    }
+    if (q.contains('tần suất') || q.contains('sử dụng') || q.contains('dùng')) {
+      return [
+        'Mỗi ngày',
+        '2–3 lần mỗi tuần',
+        'Dùng ít, còn mới',
+        'Đã sử dụng thường xuyên',
+      ];
+    }
+    if (q.contains('ngoại quan') ||
+        q.contains('tình trạng') ||
+        q.contains('trầy') ||
+        q.contains('phụ kiện')) {
+      return [
+        'Ngoại hình đẹp, ít trầy xước',
+        'Có vài vết xước nhẹ',
+        'Có dấu hiệu đã qua sử dụng',
+        'Đầy đủ phụ kiện',
+      ];
+    }
+    if (q.contains('vận hành') ||
+        q.contains('hoạt động') ||
+        q.contains('kỹ thuật') ||
+        q.contains('bảo hành') ||
+        q.contains('sửa chữa')) {
+      return [
+        'Hoạt động tốt, chưa sửa chữa',
+        'Máy chạy ổn định',
+        'Có lỗi nhỏ đã nêu rõ',
+        'Đã từng sửa chữa',
+      ];
+    }
+    if (q.contains('dung tích') ||
+        q.contains('kích thước') ||
+        q.contains('công suất')) {
+      return [
+        'Nhỏ / dưới 100 lít',
+        'Tầm trung',
+        'Dung tích lớn',
+        'Tôi sẽ bổ sung thông số',
+      ];
+    }
+    if (q.contains('thiết kế') ||
+        q.contains('công nghệ') ||
+        q.contains('tính năng')) {
+      return [
+        'Thiết kế tiêu chuẩn, dễ sử dụng',
+        'Có Inverter tiết kiệm điện',
+        'Có nhiều chế độ tiện ích',
+        'Tôi chưa rõ thông số',
+      ];
+    }
+    return [
+      'Hoạt động tốt, dùng ổn định',
+      'Ngoại hình còn đẹp',
+      'Có trầy xước nhẹ do sử dụng',
+      'Tôi sẽ bổ sung chi tiết sau',
+    ];
+  }
+
+  String _questionLabel(String question) => question
+      .replaceAll('**', '')
+      .replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '')
+      .trim();
+
+  TextEditingController _answerController(int index) =>
+      _answerControllers.putIfAbsent(index, TextEditingController.new);
+
+  bool _isAnswerSelected(int index, String answer) => _answerController(index)
+      .text
+      .split(RegExp(r'[,;\n]+'))
+      .map((value) => value.trim().toLowerCase())
+      .contains(answer.trim().toLowerCase());
+
+  void _toggleAnswerSuggestion(int index, String answer) {
+    final controller = _answerController(index);
+    final selected = controller.text
+        .split(RegExp(r'[,;\n]+'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toList();
+    final existing = selected.indexWhere(
+      (value) => value.toLowerCase() == answer.trim().toLowerCase(),
+    );
+    if (existing >= 0) {
+      selected.removeAt(existing);
+    } else {
+      selected.add(answer.trim());
+    }
+    setState(() {
+      controller.text = selected.join(', ');
+      controller.selection = TextSelection.collapsed(
+        offset: controller.text.length,
+      );
+    });
+  }
+
+  void _sendSurveyAnswers(List<String> questions) {
+    final answers = <String>[];
+    for (final entry in questions.asMap().entries) {
+      final answer = _answerController(entry.key).text.trim();
+      if (answer.isNotEmpty) {
+        answers.add('${_questionLabel(entry.value)}: $answer');
+      }
+    }
+    if (answers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Hãy trả lời ít nhất một câu hỏi trước khi gửi cho AI.',
+          ),
+        ),
+      );
+      return;
+    }
+    _sendMessage('Câu trả lời khảo sát sản phẩm:\n${answers.join('\n')}');
+  }
+
+  Widget _buildSurveyQuestions(List<String> questions) {
+    if (questions.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Câu hỏi về sản phẩm',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...questions.asMap().entries.map((entry) {
+            final question = entry.value;
+            return Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${entry.key + 1}. ${_questionLabel(question)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Gợi ý nhanh (chạm để trả lời):',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 2,
+                    children: _answerSuggestions(question).map((answer) {
+                      final isSelected = _isAnswerSelected(entry.key, answer);
+                      return ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          '${isSelected ? '✓ ' : '+ '}$answer',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: isSelected
+                                ? Colors.white
+                                : AppColors.textPrimary,
+                          ),
+                        ),
+                        backgroundColor: isSelected
+                            ? AppColors.primary
+                            : AppColors.primaryLight.withValues(alpha: 0.35),
+                        side: BorderSide(
+                          color: AppColors.primary.withValues(alpha: 0.25),
+                        ),
+                        onPressed: () =>
+                            _toggleAnswerSuggestion(entry.key, answer),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _answerController(entry.key),
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      hintText: 'Nhập câu trả lời hoặc chọn gợi ý phía trên',
+                      isDense: true,
+                      filled: true,
+                      fillColor: AppColors.background,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+          if (questions.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: ref.read(createListingNotifierProvider).isLoading
+                    ? null
+                    : () => _sendSurveyAnswers(questions),
+                icon: const Icon(Icons.auto_awesome, size: 16),
+                label: const Text('Gửi câu trả lời cho AI'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Future<void> _handleFinalize() async {
     final creditState = ref.read(creditNotifierProvider);
     if (creditState.balance.chatCredits < 1) {
       showDialog(
         context: context,
         builder: (dialogCtx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: const Row(
             children: [
               Icon(Icons.stars_rounded, color: AppColors.error, size: 28),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Hết lượt AI Chat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                child: Text(
+                  'Hết lượt AI Chat',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -134,18 +523,29 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                 Navigator.pop(dialogCtx);
                 ref.read(createListingNotifierProvider.notifier).skipToSpecs();
               },
-              child: const Text('Bỏ qua AI, tự viết', style: TextStyle(color: AppColors.textSecondary)),
+              child: const Text(
+                'Bỏ qua AI, tự viết',
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               onPressed: () {
                 Navigator.pop(dialogCtx);
                 context.push('/credits/buy');
               },
-              child: const Text('Nạp Thêm Lượt', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const Text(
+                'Nạp Thêm Lượt',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ],
         ),
@@ -153,7 +553,9 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
       return;
     }
 
-    final success = await ref.read(createListingNotifierProvider.notifier).finalizeDescription();
+    final success = await ref
+        .read(createListingNotifierProvider.notifier)
+        .finalizeDescription();
     if (success && mounted) {
       final updatedState = ref.read(createListingNotifierProvider);
       setState(() {
@@ -164,13 +566,17 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('AI đã tổng hợp mô tả và tiêu đề thành công! Hãy kiểm tra và điều chỉnh bên dưới.'),
+          content: Text(
+            'AI đã tổng hợp mô tả và tiêu đề thành công! Hãy kiểm tra và điều chỉnh bên dưới.',
+          ),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ),
       );
     } else if (mounted) {
-      final err = ref.read(createListingNotifierProvider).errorMessage ?? 'Không thể tổng hợp bài mô tả từ AI';
+      final err =
+          ref.read(createListingNotifierProvider).errorMessage ??
+          'Không thể tổng hợp bài mô tả từ AI';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(err),
@@ -190,21 +596,29 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
 
     if (_titleController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập Tiêu Đề Bài Viết'), backgroundColor: AppColors.error),
+        const SnackBar(
+          content: Text('Vui lòng nhập Tiêu Đề Bài Viết'),
+          backgroundColor: AppColors.error,
+        ),
       );
       return;
     }
 
     if (_descController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập Nội Dung Mô Tả Sản Phẩm'), backgroundColor: AppColors.error),
+        const SnackBar(
+          content: Text('Vui lòng nhập Nội Dung Mô Tả Sản Phẩm'),
+          backgroundColor: AppColors.error,
+        ),
       );
       return;
     }
 
     final ok = await notifier.saveAndProceedToAccept();
     if (!ok && mounted) {
-      final err = ref.read(createListingNotifierProvider).errorMessage ?? 'Lỗi lưu thông tin';
+      final err =
+          ref.read(createListingNotifierProvider).errorMessage ??
+          'Lỗi lưu thông tin';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(err), backgroundColor: AppColors.error),
       );
@@ -216,13 +630,14 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     final state = ref.watch(createListingNotifierProvider);
     final messages = state.chatMessages;
 
-    final w = int.tryParse(_weightController.text) ?? 0;
-    final l = int.tryParse(_lengthController.text) ?? 0;
-    final wid = int.tryParse(_widthController.text) ?? 0;
-    final h = int.tryParse(_heightController.text) ?? 0;
+    final w = state.shippingPackage.weightGrams;
+    final l = state.shippingPackage.lengthCm;
+    final wid = state.shippingPackage.widthCm;
+    final h = state.shippingPackage.heightCm;
     final volumetricWeightKg = (l * wid * h) / 5000;
     final actualWeightKg = w / 1000;
-    final isMotorbikeFriendly = actualWeightKg <= 30 && volumetricWeightKg <= 30;
+    final isMotorbikeFriendly =
+        actualWeightKg <= 30 && volumetricWeightKg <= 30;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
@@ -250,10 +665,15 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
               children: [
                 // Card Header
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primaryLight.withValues(alpha: 0.3),
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(16),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -263,7 +683,11 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                           color: AppColors.primary,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.smart_toy_outlined, color: Colors.white, size: 16),
+                        child: const Icon(
+                          Icons.smart_toy_outlined,
+                          color: Colors.white,
+                          size: 16,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       const Expanded(
@@ -272,11 +696,18 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                           children: [
                             Text(
                               'Trợ Lý AI Phỏng Vấn (-1 Credit)',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: AppColors.primary,
+                              ),
                             ),
                             Text(
                               'Trả lời ngắn để AI tổng hợp thành bài đăng chuẩn SEO.',
-                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
                             ),
                           ],
                         ),
@@ -284,6 +715,8 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                     ],
                   ),
                 ),
+
+                _buildSurveyQuestions(state.suggestedQuestions),
 
                 // Chat Messages Box
                 Container(
@@ -293,7 +726,10 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                       ? const Center(
                           child: Text(
                             'Chưa có tin nhắn khảo sát. Bạn có thể tự gõ mô tả bên dưới.',
-                            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textMuted,
+                            ),
                           ),
                         )
                       : ListView.builder(
@@ -303,56 +739,70 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                             final msg = messages[index];
                             final isUser = msg.isUser;
                             return Align(
-                              alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                              alignment: isUser
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
                               child: Container(
                                 margin: const EdgeInsets.symmetric(vertical: 4),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      MediaQuery.of(context).size.width * 0.78,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: isUser ? AppColors.primary : AppColors.background,
+                                  color: isUser
+                                      ? AppColors.primary
+                                      : AppColors.background,
                                   borderRadius: BorderRadius.only(
                                     topLeft: const Radius.circular(12),
                                     topRight: const Radius.circular(12),
-                                    bottomLeft: Radius.circular(isUser ? 12 : 2),
-                                    bottomRight: Radius.circular(isUser ? 2 : 12),
+                                    bottomLeft: Radius.circular(
+                                      isUser ? 12 : 2,
+                                    ),
+                                    bottomRight: Radius.circular(
+                                      isUser ? 2 : 12,
+                                    ),
                                   ),
-                                  border: isUser ? null : Border.all(color: AppColors.border),
+                                  border: isUser
+                                      ? null
+                                      : Border.all(color: AppColors.border),
                                 ),
-                                child: Text(
-                                  msg.content,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isUser ? Colors.white : AppColors.textPrimary,
-                                    height: 1.35,
-                                  ),
-                                ),
+                                child: isUser
+                                    ? Text(
+                                        msg.content,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.white,
+                                          height: 1.35,
+                                        ),
+                                      )
+                                    : MarkdownBody(
+                                        data: msg.content,
+                                        shrinkWrap: true,
+                                        styleSheet:
+                                            MarkdownStyleSheet.fromTheme(
+                                              Theme.of(context),
+                                            ).copyWith(
+                                              p: const TextStyle(
+                                                fontSize: 12,
+                                                color: AppColors.textPrimary,
+                                                height: 1.35,
+                                              ),
+                                              strong: const TextStyle(
+                                                fontSize: 12,
+                                                color: AppColors.textPrimary,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                      ),
                               ),
                             );
                           },
                         ),
                 ),
-
-                // Quick Questions Chips
-                if (state.suggestedQuestions.isNotEmpty)
-                  Container(
-                    height: 38,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: state.suggestedQuestions.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 6),
-                      itemBuilder: (context, index) {
-                        final q = state.suggestedQuestions[index];
-                        return ActionChip(
-                          label: Text(q, style: const TextStyle(fontSize: 10)),
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          backgroundColor: Colors.white,
-                          side: const BorderSide(color: AppColors.border),
-                          onPressed: () => _sendMessage(q),
-                        );
-                      },
-                    ),
-                  ),
 
                 // Input Bar
                 Padding(
@@ -364,9 +814,16 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                           controller: _chatInputController,
                           style: const TextStyle(fontSize: 12),
                           decoration: InputDecoration(
-                            hintText: 'Gõ trả lời (VD: Máy chạy êm, nguyên zin, đủ phụ kiện)...',
-                            hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            hintText:
+                                'Gõ trả lời (VD: Máy chạy êm, nguyên zin, đủ phụ kiện)...',
+                            hintStyle: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textMuted,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
                             filled: true,
                             fillColor: AppColors.background,
                             isDense: true,
@@ -408,18 +865,29 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                       const SizedBox(width: 8),
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
                         onPressed: () {
-                          ref.read(createListingNotifierProvider.notifier).skipToSpecs();
+                          ref
+                              .read(createListingNotifierProvider.notifier)
+                              .skipToSpecs();
                           final s = ref.read(createListingNotifierProvider);
                           setState(() {
                             _descController.text = s.description;
-                            if (s.title.isNotEmpty) _titleController.text = s.title;
+                            if (s.title.isNotEmpty)
+                              _titleController.text = s.title;
                           });
                         },
-                        child: const Text('Bỏ qua AI', style: TextStyle(fontSize: 11)),
+                        child: const Text(
+                          'Bỏ qua AI',
+                          style: TextStyle(fontSize: 11),
+                        ),
                       ),
                     ],
                   ),
@@ -442,16 +910,41 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
-                    const Text('Tiêu Đề Bài Viết *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text(
+                      'Tiêu Đề Bài Viết *',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
                     TextButton.icon(
-                      style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size.zero),
-                      icon: const Icon(Icons.auto_awesome, size: 14, color: AppColors.primary),
-                      label: const Text('Gợi Ý AI', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                      ),
+                      icon: const Icon(
+                        Icons.auto_awesome,
+                        size: 14,
+                        color: AppColors.primary,
+                      ),
+                      label: const Text(
+                        'Gợi Ý AI',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
+                      ),
                       onPressed: () async {
-                        await ref.read(createListingNotifierProvider.notifier).suggestTitle();
+                        await ref
+                            .read(createListingNotifierProvider.notifier)
+                            .suggestTitle();
                         final t = ref.read(createListingNotifierProvider).title;
                         if (t.isNotEmpty) {
                           setState(() => _titleController.text = t);
@@ -463,21 +956,38 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                 const SizedBox(height: 6),
                 SlTextField(
                   label: '',
-                  hint: 'VD: Nồi Cơm Điện BlueStone 1.8L - Hàng Lướt Like New 99%',
+                  hint:
+                      'VD: Nồi Cơm Điện BlueStone 1.8L - Hàng Lướt Like New 99%',
                   controller: _titleController,
-                  onChanged: (v) => ref.read(createListingNotifierProvider.notifier).setTitle(v),
+                  onChanged: (v) => ref
+                      .read(createListingNotifierProvider.notifier)
+                      .setTitle(v),
                 ),
                 const SizedBox(height: 14),
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
-                    const Text('Nội Dung Mô Tả Sản Phẩm *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text(
+                      'Nội Dung Mô Tả Sản Phẩm *',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
                     InkWell(
-                      onTap: () => setState(() => _previewMarkdown = !_previewMarkdown),
+                      onTap: () =>
+                          setState(() => _previewMarkdown = !_previewMarkdown),
                       child: Text(
                         _previewMarkdown ? 'Chỉnh sửa' : 'Xem trước',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
                       ),
                     ),
                   ],
@@ -493,7 +1003,9 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                         ),
                         constraints: const BoxConstraints(minHeight: 120),
                         child: MarkdownBody(
-                          data: _descController.text.isNotEmpty ? _descController.text : '*Chưa có nội dung*',
+                          data: _descController.text.isNotEmpty
+                              ? _descController.text
+                              : '*Chưa có nội dung*',
                         ),
                       )
                     : TextField(
@@ -501,15 +1013,23 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                         maxLines: 6,
                         style: const TextStyle(fontSize: 12),
                         decoration: InputDecoration(
-                          hintText: 'Nhập mô tả chi tiết: tình trạng thực tế, linh kiện, lý do thanh lý...',
-                          hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                          hintText:
+                              'Nhập mô tả chi tiết: tình trạng thực tế, linh kiện, lý do thanh lý...',
+                          hintStyle: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textMuted,
+                          ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: AppColors.border),
+                            borderSide: const BorderSide(
+                              color: AppColors.border,
+                            ),
                           ),
                           contentPadding: const EdgeInsets.all(12),
                         ),
-                        onChanged: (v) => ref.read(createListingNotifierProvider.notifier).setDescription(v),
+                        onChanged: (v) => ref
+                            .read(createListingNotifierProvider.notifier)
+                            .setDescription(v),
                       ),
               ],
             ),
@@ -531,12 +1051,20 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
               children: [
                 Row(
                   children: const [
-                    Icon(Icons.local_shipping_outlined, size: 18, color: AppColors.primary),
+                    Icon(
+                      Icons.local_shipping_outlined,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Thông Số Đóng Gói Kiện Hàng (Bắt buộc)',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -544,19 +1072,28 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                 const SizedBox(height: 4),
                 const Text(
                   'Hệ thống tự động liên kết cước phí vận chuyển Lalamove / GHN dựa trên số liệu này.',
-                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 10),
 
                 // Presets
-                const Text('Chọn Nhanh Gói Chuẩn:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                const Text(
+                  'Chọn Nhanh Gói Chuẩn:',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 4,
                   children: _packagePresets.map((p) {
                     return ActionChip(
-                      label: Text(p['name'] as String, style: const TextStyle(fontSize: 10)),
+                      label: Text(
+                        p['name'] as String,
+                        style: const TextStyle(fontSize: 10),
+                      ),
                       backgroundColor: AppColors.surface,
                       side: const BorderSide(color: AppColors.border),
                       onPressed: () => _applyPreset(p),
@@ -565,25 +1102,60 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                 ),
                 const SizedBox(height: 12),
 
+                Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Flexible(
+                            child: Text('Đơn vị khối lượng', style: TextStyle(fontSize: 11)),
+                          ),
+                          _unitPicker(
+                            value: _weightUnit,
+                            units: const ['g', 'kg'],
+                            onChanged: _changeWeightUnit,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Flexible(
+                            child: Text('Đơn vị kích thước', style: TextStyle(fontSize: 11)),
+                          ),
+                          _unitPicker(
+                            value: _dimensionUnit,
+                            units: const ['cm', 'm'],
+                            onChanged: _changeDimensionUnit,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
                 // Weight & Dimensions Inputs
                 Row(
                   children: [
                     Expanded(
                       child: SlTextField(
-                        label: 'Trọng lượng (gram) *',
-                        hint: 'VD: 3500',
+                        label: 'Trọng lượng ($_weightUnit) *',
+                        hint: _weightUnit == 'kg' ? 'VD: 3.5' : 'VD: 3500',
                         controller: _weightController,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         onChanged: (_) => _syncPackage(),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: SlTextField(
-                        label: 'Chiều dài (cm) *',
-                        hint: 'VD: 35',
+                        label: 'Chiều dài ($_dimensionUnit) *',
+                        hint: _dimensionUnit == 'm' ? 'VD: 0.35' : 'VD: 35',
                         controller: _lengthController,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         onChanged: (_) => _syncPackage(),
                       ),
                     ),
@@ -594,20 +1166,20 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                   children: [
                     Expanded(
                       child: SlTextField(
-                        label: 'Chiều rộng (cm) *',
-                        hint: 'VD: 25',
+                        label: 'Chiều rộng ($_dimensionUnit) *',
+                        hint: _dimensionUnit == 'm' ? 'VD: 0.25' : 'VD: 25',
                         controller: _widthController,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         onChanged: (_) => _syncPackage(),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: SlTextField(
-                        label: 'Chiều cao (cm) *',
-                        hint: 'VD: 20',
+                        label: 'Chiều cao ($_dimensionUnit) *',
+                        hint: _dimensionUnit == 'm' ? 'VD: 0.20' : 'VD: 20',
                         controller: _heightController,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         onChanged: (_) => _syncPackage(),
                       ),
                     ),
@@ -619,18 +1191,26 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isMotorbikeFriendly ? AppColors.successLight : AppColors.infoLight,
+                    color: isMotorbikeFriendly
+                        ? AppColors.successLight
+                        : AppColors.infoLight,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: isMotorbikeFriendly ? AppColors.success.withValues(alpha: 0.3) : AppColors.info.withValues(alpha: 0.3),
+                      color: isMotorbikeFriendly
+                          ? AppColors.success.withValues(alpha: 0.3)
+                          : AppColors.info.withValues(alpha: 0.3),
                     ),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        isMotorbikeFriendly ? Icons.two_wheeler_outlined : Icons.local_shipping_outlined,
+                        isMotorbikeFriendly
+                            ? Icons.two_wheeler_outlined
+                            : Icons.local_shipping_outlined,
                         size: 20,
-                        color: isMotorbikeFriendly ? AppColors.success : AppColors.info,
+                        color: isMotorbikeFriendly
+                            ? AppColors.success
+                            : AppColors.info,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -641,7 +1221,9 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: isMotorbikeFriendly ? AppColors.success : AppColors.info,
+                            color: isMotorbikeFriendly
+                                ? AppColors.success
+                                : AppColors.info,
                           ),
                         ),
                       ),
@@ -656,7 +1238,11 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
           // Next Step Button
           SlButton(
             text: 'Tiếp Tục: Sang Bước 3 (Xác Nhận Mô Tả)',
-            icon: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
+            icon: const Icon(
+              Icons.arrow_forward_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
             isLoading: state.isLoading,
             onPressed: () => _proceedToStep3(),
           ),

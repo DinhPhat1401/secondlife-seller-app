@@ -47,18 +47,24 @@ class ApiEndpoints {
   static String topupPurchase(String packageId) =>
       '/api/v1/topup/purchase/$packageId';
 
-  // Seller Reputation
+  // Seller Reputation & Reviews
   static const String sellerReputationMe = '/api/v1/seller/reputation/me';
   static const String sellerReputationHistory =
       '/api/v1/seller/reputation/me/history';
   static String sellerReputationPublic(String sellerId) =>
       '/api/v1/sellers/$sellerId/reputation';
+  static String sellerReviews(String sellerId) =>
+      '/api/v1/sellers/$sellerId/reviews';
+  static String sellerReviewsSummary(String sellerId) =>
+      '/api/v1/sellers/$sellerId/reviews/summary';
 
   // Return Shipping Fees & Debt
   static const String returnShippingFees =
       '/api/v1/seller/return-shipping-fees';
   static const String returnShippingFeesDebt =
       '/api/v1/seller/return-shipping-fees/debt';
+  static const String returnShippingFeesDeductions =
+      '/api/v1/seller/return-shipping-fees/deductions';
   static String returnShippingFee(String shipmentId) =>
       '/api/v1/shipments/$shipmentId/return-shipping-fee';
 
@@ -72,6 +78,8 @@ class ApiEndpoints {
   static const String postsInit = '/api/v1/posts/init';
   static const String myPosts = '/api/v1/posts/my-posts';
   static String myPostDetail(String postId) => '/api/v1/posts/my-posts/$postId';
+  static String draftQuestionTemplate(String postId) =>
+      '/api/v1/posts/my-posts/$postId/question-template';
   static String postDetail(String postId) => '/api/v1/posts/$postId';
   static String postDraft(String postId) => '/api/v1/posts/$postId/draft';
   static String postFinalizeChat(String sessionId) =>
@@ -91,6 +99,8 @@ class ApiEndpoints {
   static String postShippingPackage(String postId) =>
       '/api/v1/posts/$postId/shipping-package';
   static String postSubmit(String postId) => '/api/v1/posts/submit/$postId';
+  static String publishInspectedPost(String postId) =>
+      '/api/v1/posts/$postId/publish-inspected';
   static String postDelete(String postId) => '/api/v1/posts/$postId';
   static String postBoost(String postId) => '/api/v1/posts/$postId/boost';
 
@@ -123,6 +133,11 @@ class ApiEndpoints {
   // Orders
   static const String ordersSeller = '/api/v1/orders/seller';
   static const String ordersBuyer = '/api/v1/orders/buyer';
+  static const String ordersFeed = '/api/v1/orders/feed';
+  static String orderConfirm(String orderId) =>
+      '/api/v1/orders/$orderId/confirm';
+  static String orderReadyForPickup(String orderId) =>
+      '/api/v1/orders/$orderId/ready-for-pickup';
   static String orderShipments(String orderId) =>
       '/api/v1/orders/$orderId/shipments';
   static String orderCommission(String orderId) =>
@@ -143,6 +158,13 @@ class ApiEndpoints {
       '/api/v1/inspection-orders/$inspectionId/shipments';
 
   // Inspection & Tamper Seal
+  static const String inspectionHighValuePolicy =
+      '/api/v1/inspection/high-value-policy';
+  static const String inspectionCenters = '/api/v1/inspection/centers';
+  static String preListingQuote(String postId) =>
+      '/api/v1/inspection/posts/$postId/pre-listing/quote';
+  static String preListingConfirm(String postId) =>
+      '/api/v1/inspection/posts/$postId/pre-listing/confirm';
   static const String inspectionMySellerOrders =
       '/api/v1/inspection/my-seller-orders';
   static const String inspectionMyBuyerOrders =
@@ -161,6 +183,8 @@ class ApiEndpoints {
       '/api/v1/inspection/orders/$orderId/accept-failed';
   static String inspectionSchedule(String orderId) =>
       '/api/v1/inspector/orders/$orderId/schedule';
+  static String inspectionAcceptCounterAppointment(String orderId) =>
+      '/api/v1/inspector/orders/$orderId/appointment/accept-counter';
   static String inspectionStart(String orderId) =>
       '/api/v1/inspector/orders/$orderId/start';
   static String inspectionSealLookup(String sealId) =>
@@ -187,6 +211,11 @@ class ApiEndpoints {
   static String notificationDeviceDelete(String token) =>
       '/api/v1/notifications/devices/$token';
 
-  // User reports submitted by the authenticated seller.
+  // Seller order disputes & private evidence
   static const String userReports = '/api/v1/reports/me';
+  static const String sellerDisputes = '/api/v1/reports/seller';
+  static String sellerDisputeDetail(String id) => '/api/v1/reports/seller/$id';
+  static const String reportEvidence = '/api/v1/reports/evidence';
+  static String reportSubmissions(String reportId) =>
+      '/api/v1/reports/$reportId/submissions';
 }
