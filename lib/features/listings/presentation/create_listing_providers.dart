@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:secondlife_app_seller/core/network/error_handler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:secondlife_app_seller/features/auth/presentation/auth_providers.dart';
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
@@ -15,6 +16,7 @@ class CreateListingState {
   final int step; // 0 to 4
   final bool isLoading;
   final String? errorMessage;
+  final bool needsValuationDetails;
   final String? postId;
   final String? aiSessionId;
   final String initMode; // 'ai' | 'manual'
@@ -55,6 +57,7 @@ class CreateListingState {
     this.step = 0,
     this.isLoading = false,
     this.errorMessage,
+    this.needsValuationDetails = false,
     this.postId,
     this.aiSessionId,
     this.initMode = 'ai',
@@ -96,6 +99,7 @@ class CreateListingState {
     int? step,
     bool? isLoading,
     String? errorMessage,
+    bool? needsValuationDetails,
     String? postId,
     String? aiSessionId,
     String? initMode,
@@ -138,6 +142,7 @@ class CreateListingState {
       step: step ?? this.step,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
+      needsValuationDetails: needsValuationDetails ?? this.needsValuationDetails,
       postId: postId ?? this.postId,
       aiSessionId: aiSessionId ?? this.aiSessionId,
       initMode: initMode ?? this.initMode,
@@ -156,7 +161,7 @@ class CreateListingState {
       purchaseTimeNote: purchaseTimeNote ?? this.purchaseTimeNote,
       condition: condition ?? this.condition,
       title: title ?? this.title,
-      priceEstimation: priceEstimation ?? this.priceEstimation,
+      priceEstimation: needsValuationDetails == true ? null : priceEstimation ?? this.priceEstimation,
       valuationHistory: valuationHistory ?? this.valuationHistory,
       isLoadingValuationHistory:
           isLoadingValuationHistory ?? this.isLoadingValuationHistory,
@@ -796,7 +801,7 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       promptBuffer.write('$extraNote. ');
     }
     promptBuffer.write(
-      'Viết bài mô tả súc tích (khoảng 150-200 từ), kết câu trọn vẹn, không viết dở dang.',
+      'Chỉ dùng dữ kiện đã cung cấp, giữ nguyên lỗi và vết trầy đã biết. Viết mô tả súc tích, kết câu trọn vẹn, không viết dở dang.',
     );
 
     state = state.copyWith(isLoading: true, errorMessage: null);
@@ -868,9 +873,6 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
             buffer.writeln('- Thời gian sử dụng: ${state.purchaseTimeNote}');
           }
         }
-        buffer.writeln(
-          '- Tình trạng vận hành: Thiết bị hoạt động tốt, đầy đủ chức năng.',
-        );
         currentDesc = buffer.toString().trim();
       }
     }
@@ -911,7 +913,7 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
   Future<bool> estimatePrice() async {
     if (state.postId == null || state.isLoading) return false;
 
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    state = state.copyWith(isLoading: true, errorMessage: null, needsValuationDetails: false);
     try {
       if (!state.descriptionAccepted) {
         await _repo.acceptDescription(
@@ -924,9 +926,6 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         isLoading: false,
         descriptionAccepted: true,
         priceEstimation: est,
-        userPriceVnd: est.estimatedPrice > 0
-            ? est.estimatedPrice
-            : state.userPriceVnd,
       );
 
       // Refresh credits balance & valuation history
@@ -934,7 +933,9 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       Future.microtask(loadValuationHistory);
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(isLoading: false, errorMessage: e.toString(),
+        needsValuationDetails: e is AppException && e.statusCode == 422,
+      );
       return false;
     }
   }

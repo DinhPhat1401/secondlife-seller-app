@@ -6,6 +6,8 @@ import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
 import '../../features/auth/presentation/verify_email_screen.dart';
 import '../../features/auth/presentation/password_recovery_screen.dart';
+import '../../features/policy/domain/policy_models.dart';
+import '../../features/policy/presentation/terms_of_service_screen.dart';
 import '../../features/splash/presentation/splash_screen.dart';
 import '../../features/credits/presentation/screens/buy_credits_screen.dart';
 import '../../features/credits/presentation/screens/credit_ledger_screen.dart';
@@ -21,6 +23,7 @@ import '../../features/chat/domain/chat_models.dart';
 import '../../features/chat/presentation/screens/chat_inbox_screen.dart';
 import '../../features/chat/presentation/screens/chat_conversation_screen.dart';
 import '../../features/wallet/presentation/screens/seller_wallet_screen.dart';
+import '../../features/wallet/presentation/screens/withdrawal_history_screen.dart';
 import '../../features/notifications/presentation/screens/notification_center_screen.dart';
 import '../../features/profile/presentation/screens/seller_profile_screen.dart';
 import '../../features/reputation/presentation/screens/seller_reputation_screen.dart';
@@ -57,10 +60,15 @@ class RouterNotifier extends ChangeNotifier {
         state.matchedLocation == '/seller/onboarding' ||
         state.matchedLocation == '/seller-address';
     final isEmailVerificationRoute = state.matchedLocation == '/verify-email';
+    final isPublicPolicyRoute = state.matchedLocation == '/terms-of-service';
     final isAuthRoute =
         state.matchedLocation == '/login' ||
         state.matchedLocation == '/register' ||
         state.matchedLocation == '/forgot-password';
+
+    if (isPublicPolicyRoute) {
+      return null;
+    }
 
     // 1. While initial session is being checked from secure storage
     if (authState.status == AuthStatus.initial) {
@@ -79,8 +87,11 @@ class RouterNotifier extends ChangeNotifier {
       return '/login';
     }
 
-    // 4. Authenticated user trying to access /login or /register -> redirect to /dashboard
+    // 4. Authenticated user trying to access /login or /register -> redirect by role
     if (isAuth && isAuthRoute) {
+      if (!isSeller && user?.isBuyer != true) {
+        return '/unauthorized';
+      }
       if (authState.user?.emailVerified != true) {
         return _emailVerificationPath(authState);
       }
@@ -157,20 +168,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const PasswordRecoveryScreen(),
       ),
       GoRoute(
+        path: '/terms-of-service',
+        builder: (context, state) {
+          final policy = state.extra is PolicyVersionModel
+              ? state.extra as PolicyVersionModel
+              : null;
+          return TermsOfServiceScreen(initialPolicy: policy);
+        },
+      ),
+      GoRoute(
         path: '/unauthorized',
-        builder: (context, state) => const Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Tài khoản này không có quyền sử dụng ứng dụng người bán.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ),
-        ),
+        builder: (context, state) => const _UnauthorizedScreen(),
       ),
       GoRoute(
         path: '/',
@@ -306,8 +314,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SellerWalletScreen(),
       ),
       GoRoute(
+        path: '/wallet/withdrawals',
+        builder: (context, state) => const WithdrawalHistoryScreen(),
+      ),
+      GoRoute(
         path: '/wallet/withdrawals/:id',
-        builder: (context, state) => const SellerWalletScreen(),
+        builder: (context, state) => WithdrawalHistoryScreen(
+          initialWithdrawalId: state.pathParameters['id'],
+        ),
       ),
       GoRoute(
         path: '/notifications',
@@ -348,3 +362,56 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+class _UnauthorizedScreen extends ConsumerWidget {
+  const _UnauthorizedScreen();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 56,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Không có quyền truy cập',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Tài khoản này không có quyền sử dụng ứng dụng người bán.',
+                  style: theme.textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: () async {
+                    await ref.read(authNotifierProvider.notifier).logout();
+                    if (context.mounted) {
+                      context.go('/login');
+                    }
+                  },
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('Đăng xuất'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

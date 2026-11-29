@@ -5,7 +5,12 @@ import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/sl_button.dart';
 import '../../../shared/widgets/sl_text_field.dart';
+import '../../policy/data/policy_repository.dart';
+import '../../policy/domain/policy_models.dart';
+import '../../policy/presentation/terms_of_service_screen.dart';
 import 'auth_providers.dart';
+import 'widgets/google_policy_consent_sheet.dart';
+import 'widgets/google_sign_in_button.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -19,6 +24,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailController = TextEditingController(text: 'seller@secondlife.com');
   final _passwordController = TextEditingController(text: 'seller@123456');
   bool _obscurePassword = true;
+  bool _acceptedTerms = false;
+  bool _showTermsError = false;
+  bool _isGoogleLoading = false;
+  PolicyVersionModel? _activePolicy;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefetchPolicy();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final error = ref.read(authNotifierProvider).errorMessage;
+      if (error != null && error.contains('hết hạn')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -27,15 +55,55 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  Future<PolicyVersionModel?> _prefetchPolicy({bool forceRefresh = false}) async {
+    try {
+      final policy = await ref
+          .read(policyRepositoryProvider)
+          .getCurrentPolicy(forceRefresh: forceRefresh);
+      if (mounted) {
+        setState(() => _activePolicy = policy);
+      }
+      return policy;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _handleLogin() async {
-    if (!_formKey.currentState!.validate()) return;
+    final formValid = _formKey.currentState!.validate();
+    if (!_acceptedTerms) {
+      setState(() => _showTermsError = true);
+    }
+    if (!formValid || !_acceptedTerms) return;
+
+    final policy = _activePolicy ?? await _prefetchPolicy(forceRefresh: true);
+    if (policy == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không thể tải phiên bản Điều khoản sử dụng hiện hành. Vui lòng thử lại.',
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
 
     final success = await ref.read(authNotifierProvider.notifier).login(
           email: _emailController.text,
           password: _passwordController.text,
+          acceptTerms: true,
+          acceptedPolicyVersionId: policy.id,
         );
 
     if (success && mounted) {
+      setState(() {
+        _acceptedTerms = false;
+        _showTermsError = false;
+      });
       final user = ref.read(authNotifierProvider).user;
       if (user?.emailVerified != true) {
         context.go('/verify-email', extra: {
@@ -47,7 +115,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } else if (mounted) {
       final error = ref.read(authNotifierProvider).errorMessage;
-      if (error != null) {
+      if (error != null && error.toLowerCase().contains('chính sách')) {
+        await _prefetchPolicy(forceRefresh: true);
+        if (mounted) {
+          setState(() => _acceptedTerms = false);
+        }
+      }
+      if (error != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(error),
@@ -56,6 +130,150 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         );
       }
+    }
+  }
+
+  void _routeAfterGoogleLogin() {
+    final user = ref.read(authNotifierProvider).user;
+    if (user?.isSeller == true) {
+      context.go('/dashboard');
+    } else if (user?.isBuyer == true) {
+      context.go('/seller-onboarding');
+    } else {
+      context.go('/unauthorized');
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    if (_isGoogleLoading ||
+        ref.read(authNotifierProvider).status == AuthStatus.loading) {
+      return;
+    }
+
+    final policy = _activePolicy ?? await _prefetchPolicy(forceRefresh: true);
+    if (policy == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không thể tải phiên bản Điều khoản sử dụng hiện hành. Vui lòng thử lại.',
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!_acceptedTerms) {
+      if (!mounted) return;
+      final confirmed = await showGooglePolicyConsentSheet(
+        context,
+        policy: policy,
+      );
+      if (!mounted || !confirmed) return;
+      setState(() {
+        _acceptedTerms = true;
+        _showTermsError = false;
+      });
+    }
+
+    setState(() => _isGoogleLoading = true);
+    try {
+      final outcome = await ref
+          .read(googleAuthServiceProvider)
+          .signInAndGetIdToken();
+      if (!mounted) return;
+      if (outcome.isCancelled || outcome.idToken == null) {
+        return;
+      }
+
+      await _submitGoogleLogin(idToken: outcome.idToken!, policy: policy);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString()),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isGoogleLoading = false);
+      }
+    }
+  }
+
+  Future<void> _submitGoogleLogin({
+    required String idToken,
+    required PolicyVersionModel policy,
+    bool allowPolicyRetry = true,
+  }) async {
+    final success = await ref
+        .read(authNotifierProvider.notifier)
+        .loginWithGoogle(
+          idToken: idToken,
+          acceptTerms: true,
+          acceptedPolicyVersionId: policy.id,
+        );
+
+    if (!mounted) return;
+
+    if (success) {
+      setState(() {
+        _acceptedTerms = false;
+        _showTermsError = false;
+      });
+      _routeAfterGoogleLogin();
+      return;
+    }
+
+    final authState = ref.read(authNotifierProvider);
+    final error = authState.errorMessage;
+    final isPolicyConflict =
+        authState.errorStatusCode == 409 ||
+        (error != null && error.toLowerCase().contains('chính sách'));
+
+    if (isPolicyConflict && allowPolicyRetry) {
+      final refreshedPolicy = await _prefetchPolicy(forceRefresh: true);
+      if (!mounted) return;
+      setState(() {
+        _acceptedTerms = false;
+        _isGoogleLoading = false;
+      });
+      if (refreshedPolicy != null) {
+        final reconfirmed = await showGooglePolicyConsentSheet(
+          context,
+          policy: refreshedPolicy,
+          subtitle:
+              'Điều khoản sử dụng đã được cập nhật lên phiên bản mới. Vui lòng xem lại và xác nhận để tiếp tục.',
+        );
+        if (!mounted || !reconfirmed) return;
+        setState(() {
+          _acceptedTerms = true;
+          _showTermsError = false;
+          _isGoogleLoading = true;
+        });
+        await _submitGoogleLogin(
+          idToken: idToken,
+          policy: refreshedPolicy,
+          allowPolicyRetry: false,
+        );
+        return;
+      }
+    }
+
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -252,21 +470,75 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: const Text('Quên mật khẩu?'),
                     ),
                   ),
+                  const SizedBox(height: 8),
+
+                  // Policy Acceptance Checkbox (default unchecked)
+                  PolicyConsentCheckbox(
+                    value: _acceptedTerms,
+                    onChanged: (v) => setState(() {
+                      _acceptedTerms = v;
+                      if (v) _showTermsError = false;
+                    }),
+                    onOpenPolicy: () => context.push(
+                      '/terms-of-service',
+                      extra: _activePolicy,
+                    ),
+                    prefixText: 'Tôi xác nhận đã đọc và đồng ý với ',
+                    linkText: 'Điều khoản sử dụng và Quy chế hoạt động',
+                    suffixText: _activePolicy != null
+                        ? ' hiện hành của SecondLife (Phiên bản ${_activePolicy!.version}).'
+                        : ' hiện hành của SecondLife.',
+                    errorText: _showTermsError && !_acceptedTerms
+                        ? 'Bạn cần xác nhận đồng ý với Điều khoản sử dụng và Quy chế hoạt động hiện hành của SecondLife.'
+                        : null,
+                  ),
                   const SizedBox(height: 16),
 
                   // Submit Button
                   SlButton(
                     text: 'Đăng nhập',
-                    isLoading: authState.status == AuthStatus.loading,
-                    onPressed: _handleLogin,
+                    isLoading:
+                        !_isGoogleLoading &&
+                        authState.status == AuthStatus.loading,
+                    onPressed: _isGoogleLoading ? null : _handleLogin,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Divider
+                  Row(
+                    children: [
+                      const Expanded(child: Divider(color: AppColors.border)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          'Hoặc',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: AppColors.textMuted),
+                        ),
+                      ),
+                      const Expanded(child: Divider(color: AppColors.border)),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Google Sign-In Button
+                  GoogleSignInButton(
+                    isLoading: _isGoogleLoading,
+                    onPressed: authState.status == AuthStatus.loading
+                        ? null
+                        : _handleGoogleSignIn,
                   ),
                   const SizedBox(height: 24),
 
                   // Footer Register CTA
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text('Chưa có tài khoản? ', style: TextStyle(color: AppColors.textSecondary)),
+                      const Text(
+                        'Chưa có tài khoản? ',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
                       GestureDetector(
                         onTap: () => context.push('/register'),
                         child: const Text(

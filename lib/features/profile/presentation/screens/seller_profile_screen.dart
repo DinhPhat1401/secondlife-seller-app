@@ -349,6 +349,13 @@ class SellerProfileScreen extends ConsumerWidget {
                             ),
                             const Divider(height: 1, indent: 56),
                             _buildSettingsTile(
+                              icon: Icons.history_rounded,
+                              title: 'Lịch Sử Rút Tiền',
+                              subtitle: 'Theo dõi lệnh rút ví, biên lai chuyển khoản và đối soát 48h',
+                              onTap: () => context.push('/wallet/withdrawals'),
+                            ),
+                            const Divider(height: 1, indent: 56),
+                            _buildSettingsTile(
                               icon: Icons.account_balance_outlined,
                               title: 'Danh Bạ Tài Khoản Ngân Hàng',
                               subtitle: 'Thêm, sửa, xóa và đặt mặc định tài khoản nhận tiền',
@@ -367,6 +374,13 @@ class SellerProfileScreen extends ConsumerWidget {
                               title: 'Trung Tâm Thông Báo',
                               subtitle: 'Cài đặt cảnh báo đơn hàng và tin nhắn',
                               onTap: () => context.push('/notifications'),
+                            ),
+                            const Divider(height: 1, indent: 56),
+                            _buildSettingsTile(
+                              icon: Icons.gavel_outlined,
+                              title: 'Điều Khoản Sử Dụng & Quy Chế Hoạt Động',
+                              subtitle: 'Thông tin pháp lý, chính sách Escrow và kiểm định',
+                              onTap: () => context.push('/terms-of-service'),
                             ),
                           ],
                         ),

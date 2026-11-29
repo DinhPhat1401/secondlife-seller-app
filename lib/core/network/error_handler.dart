@@ -75,11 +75,15 @@ class AppException implements Exception {
       if (statusCode == 401) {
         final path = error.requestOptions.path;
         final isLogin = path.contains('/api/auth/login');
+        final isGoogleLogin = path.contains('/api/auth/google');
         return AppException(
           message: isLogin
               ? (message ?? 'Email hoặc mật khẩu không chính xác.')
-              : 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+              : isGoogleLogin
+                  ? (message ?? 'Xác thực Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.')
+                  : 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
           statusCode: 401,
+          errorCode: errorCode,
         );
       }
 
@@ -109,6 +113,16 @@ class AppException implements Exception {
               : 'Không tìm thấy phương tiện Lalamove phù hợp cho kích thước kiện hàng hoặc tuyến đường này.',
           statusCode: 422,
           errorCode: errorCode ?? 'NO_SUITABLE_VEHICLE_FOR_ROUTE',
+        );
+      }
+
+      if (statusCode == 428 || errorCode == 'POLICY_ACCEPTANCE_REQUIRED') {
+        return AppException(
+          message: message != null && message.trim().isNotEmpty
+              ? message
+              : 'Bạn cần đọc và đồng ý phiên bản điều khoản bắt buộc mới nhất trước khi tiếp tục thao tác này.',
+          statusCode: statusCode ?? 428,
+          errorCode: errorCode ?? 'POLICY_ACCEPTANCE_REQUIRED',
         );
       }
 
@@ -151,6 +165,8 @@ class AppException implements Exception {
     'SIMILAR_LISTING_COOLDOWN': 'Bạn vừa đăng một sản phẩm tương tự trong 24h qua. Vui lòng chờ hoặc chỉnh sửa tin hiện có.',
     'WALLET_INSUFFICIENT_BALANCE': 'Số dư trong ví không đủ để thực hiện giao dịch này.',
     'INSPECTION_RESULT_IMMUTABLE': 'Biên bản kiểm định này đã nộp và không thể chỉnh sửa.',
+    'POLICY_ACCEPTANCE_REQUIRED':
+        'Bạn cần đọc và đồng ý phiên bản điều khoản bắt buộc mới nhất trước khi tiếp tục thao tác này.',
   };
 
   static const Map<String, String> _fieldTranslations = {

@@ -138,6 +138,11 @@ class _ParityFakePostRepository extends PostRepository {
   }
 
   @override
+  Future<AiPriceEstimationModel> estimatePrice({required String postId}) async {
+    throw AppException(message: 'Chưa đủ thông tin để định giá', statusCode: 422);
+  }
+
+  @override
   Future<List<AiPriceEstimationModel>> getAiPriceEstimationHistory(
     String postId,
   ) async {
@@ -191,6 +196,27 @@ class _ParityFakePostRepository extends PostRepository {
 }
 
 void main() {
+  test('Incomplete valuation keeps the seller price and allows editing details', () async {
+    final container = ProviderContainer(overrides: [
+      postRepositoryProvider.overrideWithValue(_ParityFakePostRepository()),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = container.read(createListingNotifierProvider.notifier);
+    notifier.updateBasicSpecs(categoryId: 'cat-1', itemId: 'item-1', brand: 'Electrolux');
+    notifier.setPhotos([File('1.jpg'), File('2.jpg'), File('3.jpg')]);
+    notifier.setPurchaseTimeNote('2024-05-01');
+    expect(await notifier.initPost(mode: 'manual'), isTrue);
+    notifier.setDescription('Máy giặt có vết trầy bên hông.');
+    notifier.setUserPrice(1500000);
+    expect(await notifier.estimatePrice(), isFalse);
+    final result = container.read(createListingNotifierProvider);
+    expect(result.needsValuationDetails, isTrue);
+    expect(result.priceEstimation, isNull);
+    expect(result.userPriceVnd, 1500000);
+    notifier.goToStep(1);
+    expect(container.read(createListingNotifierProvider).description, contains('vết trầy'));
+  });
+
   group('ISS-01 & ISS-06: ShippingParcel DTO, decimal parser & Lalamove catalog', () {
     test('ShippingPackageModel.toShippingParcelJson emits exact Backend keys', () {
       const pkg = ShippingPackageModel(

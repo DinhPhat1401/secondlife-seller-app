@@ -271,7 +271,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
       ];
     }
     if (q.contains('ngoại quan') ||
-        q.contains('tình trạng') ||
+        (q.contains('tình trạng') && !q.contains('vận hành') && !q.contains('hoạt động')) ||
         q.contains('trầy') ||
         q.contains('phụ kiện')) {
       return [
@@ -287,7 +287,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
         q.contains('bảo hành') ||
         q.contains('sửa chữa')) {
       return [
-        'Hoạt động tốt, chưa sửa chữa',
+        'Chưa kiểm tra',
         'Máy chạy ổn định',
         'Có lỗi nhỏ đã nêu rõ',
         'Đã từng sửa chữa',
@@ -1041,7 +1041,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                   style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
                     hintText:
-                        'VD: Nồi Cơm Điện BlueStone 1.8L - Hàng Lướt Like New 99%',
+                        'VD: Nồi cơm điện BlueStone 1,8 lít',
                     hintStyle: const TextStyle(
                       fontSize: 11.5,
                       color: AppColors.textMuted,

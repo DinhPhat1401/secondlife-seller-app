@@ -418,7 +418,7 @@ class _Step3AcceptDescriptionState
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Quy định thẩm định nội dung: Khi bạn bấm xác nhận, hệ thống sẽ lưu snapshot và khóa dữ liệu mô tả để AI tính toán khoảng giá hợp lý. Nếu sau này bạn sửa lại mô tả, trạng thái sẽ tự động đặt lại và cần xác nhận lại.',
+                    'Đối chiếu mô tả với ảnh và tình trạng thực tế. Quay lại bước chỉnh sửa nếu thông số, bảo hành hoặc tình trạng vận hành chưa được xác nhận.',
                     style: TextStyle(
                       fontSize: 11,
                       color: Colors.blue.shade900,

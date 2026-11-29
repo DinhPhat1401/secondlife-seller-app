@@ -1,19 +1,95 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
+import 'package:secondlife_app_seller/features/auth/presentation/auth_providers.dart';
 import 'package:secondlife_app_seller/features/onboarding/domain/seller_verification_model.dart';
 import 'package:secondlife_app_seller/features/onboarding/presentation/onboarding_providers.dart';
 import 'package:secondlife_app_seller/features/onboarding/presentation/screens/steps/ekyc_camera_step.dart';
 import 'package:secondlife_app_seller/features/onboarding/presentation/screens/steps/ekyc_status_view.dart';
 import 'package:secondlife_app_seller/features/onboarding/presentation/screens/steps/email_verify_step.dart';
 import 'package:secondlife_app_seller/features/onboarding/presentation/screens/steps/shop_info_step.dart';
+import 'package:secondlife_app_seller/features/policy/data/policy_repository.dart';
+import 'package:secondlife_app_seller/features/policy/presentation/policy_reacceptance_dialog.dart';
 
-class SellerOnboardingWizardScreen extends ConsumerWidget {
+class SellerOnboardingWizardScreen extends ConsumerStatefulWidget {
   const SellerOnboardingWizardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SellerOnboardingWizardScreen> createState() =>
+      _SellerOnboardingWizardScreenState();
+}
+
+class _SellerOnboardingWizardScreenState
+    extends ConsumerState<SellerOnboardingWizardScreen>
+    with WidgetsBindingObserver {
+  StreamSubscription<void>? _policyRequiredSub;
+  bool _policyDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _policyRequiredSub = ref
+        .read(apiClientProvider)
+        .onPolicyAcceptanceRequired
+        .listen((_) => _checkPendingPolicies(force: true));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _checkPendingPolicies();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _policyRequiredSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _checkPendingPolicies();
+    }
+  }
+
+  Future<void> _checkPendingPolicies({bool force = false}) async {
+    if (!mounted) return;
+    if (!ref.read(authNotifierProvider).isAuthenticated) return;
+    await ref
+        .read(policyConsentNotifierProvider.notifier)
+        .checkPendingConsent(force: force);
+    if (!mounted) return;
+    final consentState = ref.read(policyConsentNotifierProvider);
+    if (consentState.requiresBlockingModal && !_policyDialogOpen) {
+      _openPolicyReacceptanceDialog();
+    }
+  }
+
+  Future<void> _openPolicyReacceptanceDialog() async {
+    if (_policyDialogOpen || !mounted) return;
+    _policyDialogOpen = true;
+    try {
+      await PolicyReacceptanceDialog.show(context);
+    } finally {
+      _policyDialogOpen = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final consentState = ref.watch(policyConsentNotifierProvider);
+    if (consentState.requiresBlockingModal && !_policyDialogOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_policyDialogOpen) {
+          _openPolicyReacceptanceDialog();
+        }
+      });
+    }
+
     final state = ref.watch(onboardingNotifierProvider);
 
     return PopScope(
@@ -46,8 +122,10 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
             IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: 'Tải lại',
-              onPressed: () =>
-                  ref.read(onboardingNotifierProvider.notifier).loadState(),
+              onPressed: () {
+                ref.read(onboardingNotifierProvider.notifier).loadState();
+                _checkPendingPolicies(force: true);
+              },
             ),
           ],
         ),
@@ -168,8 +246,8 @@ class SellerOnboardingWizardScreen extends ConsumerWidget {
         return const EmailVerifyStep();
       case 2:
         return EkycCameraStep(
-          isResubmit: state.verification?.status ==
-              VerificationStatus.resubmitRequired,
+          isResubmit:
+              state.verification?.status == VerificationStatus.resubmitRequired,
           verificationId: state.verification?.id,
         );
       case 3:

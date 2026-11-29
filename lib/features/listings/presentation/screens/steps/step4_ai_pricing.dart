@@ -124,7 +124,7 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
           // Run AI Estimation Button
           SlButton(
             text: est == null
-                ? 'Chạy Định Giá AI Thị Trường (-1 Credit)'
+                ? 'Ước tính giá bằng AI (-1 Credit)'
                 : 'Định Giá Lại (-1 Credit)',
             icon: const Icon(
               Icons.psychology_outlined,
@@ -138,16 +138,11 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                         .read(createListingNotifierProvider.notifier)
                         .estimatePrice();
                     if (!context.mounted) return;
-                    if (ok) {
-                      final updatedEst = ref
-                          .read(createListingNotifierProvider)
-                          .priceEstimation;
-                      if (updatedEst != null && updatedEst.estimatedPrice > 0) {
-                        _applyPrice(updatedEst.estimatedPrice);
-                      }
-                    } else {
+                    if (!ok) {
                       final err =
-                          ref.read(createListingNotifierProvider).errorMessage ??
+                          ref
+                              .read(createListingNotifierProvider)
+                              .errorMessage ??
                           'Định giá AI thất bại. Vui lòng thử lại.';
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
@@ -192,6 +187,13 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
               ),
             ),
           ],
+          if (state.needsValuationDetails)
+            TextButton.icon(
+              onPressed: () =>
+                  ref.read(createListingNotifierProvider.notifier).goToStep(1),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Bổ sung mô tả sản phẩm'),
+            ),
           if (state.valuationHistory.isNotEmpty) ...[
             const SizedBox(height: 12),
             Align(
@@ -266,38 +268,9 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      const Text(
-                        'Kết Quả Định Giá AI',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.successLight,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Độ tin cậy ${(est.confidence * 100).round()}%',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.success,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
+                  const Text(
+                    'Khoảng giá tham khảo',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   const Divider(height: 20),
 
@@ -306,7 +279,7 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                     child: Column(
                       children: [
                         const Text(
-                          'Giá khuyến nghị thanh lý nhanh',
+                          'Giá gợi ý',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.textSecondary,

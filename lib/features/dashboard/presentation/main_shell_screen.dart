@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../auth/presentation/auth_providers.dart';
+import '../../policy/data/policy_repository.dart';
+import '../../policy/presentation/policy_reacceptance_dialog.dart';
 import '../../orders/presentation/screens/seller_orders_screen.dart';
 import '../../profile/presentation/screens/seller_profile_screen.dart';
 import '../../profile/presentation/profile_providers.dart';
@@ -18,13 +22,63 @@ class MainShellScreen extends ConsumerStatefulWidget {
   ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
 }
 
-class _MainShellScreenState extends ConsumerState<MainShellScreen> {
+class _MainShellScreenState extends ConsumerState<MainShellScreen>
+    with WidgetsBindingObserver {
   late int _currentIndex;
+  StreamSubscription<void>? _policyRequiredSub;
+  bool _policyDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialTab;
+    WidgetsBinding.instance.addObserver(this);
+    _policyRequiredSub = ref
+        .read(apiClientProvider)
+        .onPolicyAcceptanceRequired
+        .listen((_) => _checkPendingPolicies(force: true));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _checkPendingPolicies();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _policyRequiredSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _checkPendingPolicies();
+    }
+  }
+
+  Future<void> _checkPendingPolicies({bool force = false}) async {
+    if (!mounted) return;
+    if (!ref.read(authNotifierProvider).isAuthenticated) return;
+    await ref
+        .read(policyConsentNotifierProvider.notifier)
+        .checkPendingConsent(force: force);
+    if (!mounted) return;
+    final consentState = ref.read(policyConsentNotifierProvider);
+    if (consentState.requiresBlockingModal && !_policyDialogOpen) {
+      _openPolicyReacceptanceDialog();
+    }
+  }
+
+  Future<void> _openPolicyReacceptanceDialog() async {
+    if (_policyDialogOpen || !mounted) return;
+    _policyDialogOpen = true;
+    try {
+      await PolicyReacceptanceDialog.show(context);
+    } finally {
+      _policyDialogOpen = false;
+    }
   }
 
   @override
@@ -46,6 +100,15 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final consentState = ref.watch(policyConsentNotifierProvider);
+    if (consentState.requiresBlockingModal && !_policyDialogOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_policyDialogOpen) {
+          _openPolicyReacceptanceDialog();
+        }
+      });
+    }
+
     final profileState = ref.watch(profileNotifierProvider);
     final pickup = profileState.pickupAddress;
     final hasPickupAddress = pickup != null &&
@@ -54,10 +117,19 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
         pickup.longitude.isFinite &&
         pickup.latitude != 0 &&
         pickup.longitude != 0;
-    if (!profileState.isLoading && profileState.profile != null &&
-        !hasPickupAddress && !_addressPromptOpen) {
+    if (!consentState.requiresBlockingModal &&
+        !_policyDialogOpen &&
+        !profileState.isLoading &&
+        profileState.profile != null &&
+        !hasPickupAddress &&
+        !_addressPromptOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_addressPromptOpen) _promptForPickupAddress(profileState);
+        if (mounted &&
+            !_addressPromptOpen &&
+            !_policyDialogOpen &&
+            !ref.read(policyConsentNotifierProvider).requiresBlockingModal) {
+          _promptForPickupAddress(profileState);
+        }
       });
     }
     return ResponsiveNavigationScaffold(

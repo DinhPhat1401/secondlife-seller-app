@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/wallet_models.dart';
@@ -8,9 +9,12 @@ import '../wallet_providers.dart';
 import '../widgets/saved_bank_accounts_sheet.dart';
 import '../widgets/vietqr_deposit_sheet.dart';
 import '../widgets/withdrawal_request_sheet.dart';
+import '../widgets/withdrawal_status_timeline.dart';
 
 class SellerWalletScreen extends ConsumerStatefulWidget {
-  const SellerWalletScreen({super.key});
+  final String? initialWithdrawalId;
+
+  const SellerWalletScreen({super.key, this.initialWithdrawalId});
 
   @override
   ConsumerState<SellerWalletScreen> createState() => _SellerWalletScreenState();
@@ -23,7 +27,11 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialWithdrawalId != null ? 1 : 0,
+    );
   }
 
   @override
@@ -32,12 +40,48 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
     super.dispose();
   }
 
-  String _formatRemaining48h(DateTime deadline) {
-    final diff = deadline.difference(DateTime.now());
-    if (diff.isNegative) return 'Đã hết hạn báo cáo 48 giờ';
+  String _formatRemaining48h(WalletWithdrawalModel wd) {
+    final diff = wd.remainingDisputeDuration;
+    if (diff == null || diff <= Duration.zero) {
+      return 'Đã hết hạn báo cáo 48 giờ';
+    }
     final hours = diff.inHours;
     final mins = diff.inMinutes.remainder(60);
     return 'Còn $hours giờ $mins phút để kiểm tra & báo lỗi';
+  }
+
+  Widget _buildNetworkEvidenceWrap(List<String> urls) {
+    if (urls.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: urls
+            .map(
+              (url) => ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  url,
+                  width: 64,
+                  height: 64,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    width: 64,
+                    height: 64,
+                    color: const Color(0xFFF1F5F9),
+                    child: const Icon(
+                      Icons.broken_image_outlined,
+                      size: 20,
+                      color: Colors.grey,
+                    ),
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
   }
 
   Future<void> _openWithdrawalDetailSheet(
@@ -133,6 +177,18 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                           wd.disputeDescription!,
                           style: const TextStyle(fontSize: 12),
                         ),
+                      _buildNetworkEvidenceWrap(wd.disputeEvidenceUrls),
+                      if (wd.disputeResolutionOutcome != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Phương án xử lý: ${kWithdrawalResolutionOutcomes[wd.disputeResolutionOutcome] ?? wd.disputeResolutionOutcome}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF065F46),
+                          ),
+                        ),
+                      ],
                       if (wd.disputeResolution != null)
                         Text(
                           'Kết quả xử lý: ${wd.disputeResolution!}',
@@ -142,6 +198,56 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                             color: Color(0xFF065F46),
                           ),
                         ),
+                      if (wd.disputeResolutionEvidenceUrl != null &&
+                          wd.disputeResolutionEvidenceUrl!.isNotEmpty)
+                        _buildNetworkEvidenceWrap([
+                          wd.disputeResolutionEvidenceUrl!,
+                        ]),
+                    ],
+                  ),
+                ),
+              ],
+              if (wd.exceptionRequestedAt != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEEF2FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFC7D2FE)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Yêu cầu hỗ trợ ngoại lệ (${dateFormatter.format(wd.exceptionRequestedAt!)})',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF3730A3),
+                        ),
+                      ),
+                      if (wd.exceptionReason != null &&
+                          wd.exceptionReason!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            wd.exceptionReason!,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Đang chờ Admin/Manager xem xét thủ công (không tự động hoàn tiền).',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF4338CA),
+                          ),
+                        ),
+                      ),
+                      _buildNetworkEvidenceWrap(wd.exceptionEvidenceUrls),
                     ],
                   ),
                 ),
@@ -202,32 +308,9 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                       style: TextStyle(fontSize: 12, color: Colors.grey),
                     );
                   }
-                  return Column(
-                    children: items
-                        .map(
-                          (h) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${WithdrawalStatus.fromCode(h.newStatus).label}${h.reason != null && h.reason!.isNotEmpty ? " (${h.reason})" : ""}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                Text(
-                                  dateFormatter.format(h.createdAt),
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                        .toList(),
+                  return WithdrawalStatusTimeline(
+                    items: items,
+                    dateFormatter: dateFormatter,
                   );
                 },
               ),
@@ -803,30 +886,37 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(
+                Expanded(
                   child: Text(
                     '#${wd.requestCode ?? (wd.id.length > 8 ? wd.id.substring(0, 8) : wd.id)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusBgColor,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    wd.status.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: statusColor,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusBgColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      wd.status.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
                     ),
                   ),
                 ),
@@ -851,13 +941,18 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  dateFormatter.format(wd.createdAt),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textMuted,
+                Flexible(
+                  child: Text(
+                    dateFormatter.format(wd.createdAt),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textMuted,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   currencyFormatter.format(wd.amount),
                   style: const TextStyle(
@@ -868,14 +963,32 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                 ),
               ],
             ),
-            if (wd.isWithin48hReview && wd.disputeDeadline != null) ...[
+            if (wd.status == WithdrawalStatus.pendingReview) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Thông tin ngân hàng đã cố định cho lệnh này. Muốn đổi TK nhận, vui lòng hủy và tạo yêu cầu mới.',
+                style: TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+              ),
+            ],
+            if (wd.isWithin48hReview) ...[
               const SizedBox(height: 6),
               Text(
-                _formatRemaining48h(wd.disputeDeadline!),
+                _formatRemaining48h(wd),
                 style: const TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF0F766E),
+                ),
+              ),
+            ],
+            if (wd.exceptionRequestedAt != null) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'Đã gửi yêu cầu hỗ trợ ngoại lệ (chờ Admin/Manager xem xét)',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF4338CA),
                 ),
               ),
             ],
@@ -946,8 +1059,9 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                       final confirmed = await showDialog<bool>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          title: const Text(
-                            'Bạn xác nhận tiền đã vào tài khoản?',
+                          title: const Text('Xác nhận đã nhận đủ tiền?'),
+                          content: Text(
+                            'Bạn xác nhận đã nhận đủ ${currencyFormatter.format(wd.amount)} vào tài khoản ${wd.bankName ?? wd.bankCode} (${wd.accountNumber})?\n\nSau khi xác nhận, yêu cầu rút tiền sẽ được hoàn tất và không thể gửi khiếu nại giao dịch này.',
                           ),
                           actions: [
                             TextButton(
@@ -955,8 +1069,11 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                               child: const Text('Quay lại'),
                             ),
                             FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF059669),
+                              ),
                               onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('Đã nhận tiền'),
+                              child: const Text('Xác nhận đã nhận tiền'),
                             ),
                           ],
                         ),
@@ -991,6 +1108,77 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                     ),
                   ),
                 ],
+                if (wd.status == WithdrawalStatus.disputed ||
+                    wd.status == WithdrawalStatus.disputeProcessing)
+                  TextButton.icon(
+                    onPressed: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text(
+                            'Đóng báo cáo và xác nhận đã nhận tiền?',
+                          ),
+                          content: Text(
+                            'Bạn đã nhận được đủ ${currencyFormatter.format(wd.amount)} vào tài khoản ${wd.bankName ?? wd.bankCode} (${wd.accountNumber}) và muốn đóng báo cáo sự cố để hoàn tất yêu cầu rút tiền này?',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Quay lại'),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF059669),
+                              ),
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Đóng báo cáo & xác nhận'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed != true || !mounted) return;
+                      final ok = await ref
+                          .read(sellerWalletNotifierProvider.notifier)
+                          .confirmReceipt(wd.id);
+                      if (mounted) {
+                        final err = ref
+                            .read(sellerWalletNotifierProvider)
+                            .errorMessage;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ok
+                                  ? 'Đã đóng báo cáo sự cố và xác nhận nhận đủ tiền.'
+                                  : (err ??
+                                      'Không thể xác nhận. Vui lòng tải lại lịch sử.'),
+                            ),
+                            backgroundColor: ok
+                                ? AppColors.success
+                                : AppColors.error,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.check_circle_outline,
+                      size: 15,
+                      color: Color(0xFF059669),
+                    ),
+                    label: const Text(
+                      'Đóng báo cáo & đã nhận tiền',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF059669)),
+                    ),
+                  ),
+                if (wd.status == WithdrawalStatus.completed &&
+                    wd.exceptionRequestedAt == null)
+                  TextButton.icon(
+                    onPressed: () => _requestWithdrawalException(wd),
+                    icon: const Icon(Icons.help_outline, size: 15),
+                    label: const Text(
+                      'Hỗ trợ ngoại lệ',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
               ],
             ),
           ],
@@ -1003,7 +1191,11 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
     String selected = kWithdrawalDisputeTypes.keys.first;
     final description = TextEditingController();
     String? descriptionError;
-    final result = await showDialog<Map<String, String>>(
+    final evidenceUrls = <String>[];
+    bool uploading = false;
+    final picker = ImagePicker();
+
+    final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
@@ -1054,6 +1246,92 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                     errorText: descriptionError,
                   ),
                 ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Ảnh minh chứng sao kê (tối đa 3 ảnh, không bắt buộc)',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (int i = 0; i < evidenceUrls.length; i++)
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              evidenceUrls[i],
+                              width: 56,
+                              height: 56,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Container(
+                                width: 56,
+                                height: 56,
+                                color: const Color(0xFFF1F5F9),
+                                child: const Icon(Icons.image_outlined, size: 18),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: -6,
+                            right: -6,
+                            child: InkWell(
+                              onTap: () => setDialogState(
+                                () => evidenceUrls.removeAt(i),
+                              ),
+                              child: const CircleAvatar(
+                                radius: 10,
+                                backgroundColor: Colors.red,
+                                child: Icon(
+                                  Icons.close,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (evidenceUrls.length < 3)
+                      OutlinedButton.icon(
+                        onPressed: uploading
+                            ? null
+                            : () async {
+                                final file = await picker.pickImage(
+                                  source: ImageSource.gallery,
+                                  imageQuality: 82,
+                                );
+                                if (file == null) return;
+                                setDialogState(() => uploading = true);
+                                try {
+                                  final url = await ref
+                                      .read(sellerWalletNotifierProvider.notifier)
+                                      .uploadDisputeEvidenceImage(file.path);
+                                  setDialogState(() => evidenceUrls.add(url));
+                                } catch (_) {
+                                  setDialogState(() {
+                                    descriptionError =
+                                        'Không thể tải ảnh minh chứng lên. Vui lòng thử lại.';
+                                  });
+                                } finally {
+                                  setDialogState(() => uploading = false);
+                                }
+                              },
+                        icon: uploading
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                        label: const Text('Thêm ảnh', style: TextStyle(fontSize: 12)),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 6),
                 const Text(
                   'Không nhập mật khẩu hoặc mã OTP ngân hàng.',
@@ -1068,19 +1346,23 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
               child: const Text('Đóng'),
             ),
             FilledButton(
-              onPressed: () {
-                final clean = description.text.trim();
-                if (clean.isEmpty) {
-                  setDialogState(() {
-                    descriptionError = 'Vui lòng nhập mô tả chi tiết vấn đề.';
-                  });
-                  return;
-                }
-                Navigator.pop(ctx, {
-                  'type': selected,
-                  'description': clean,
-                });
-              },
+              onPressed: uploading
+                  ? null
+                  : () {
+                      final clean = description.text.trim();
+                      if (clean.isEmpty) {
+                        setDialogState(() {
+                          descriptionError =
+                              'Vui lòng nhập mô tả chi tiết vấn đề.';
+                        });
+                        return;
+                      }
+                      Navigator.pop(ctx, {
+                        'type': selected,
+                        'description': clean,
+                        'evidenceUrls': List<String>.from(evidenceUrls),
+                      });
+                    },
               child: const Text('Gửi báo cáo'),
             ),
           ],
@@ -1088,12 +1370,44 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
       ),
     );
     if (result != null && mounted) {
+      if (result['type'] == 'NOT_RECEIVED') {
+        final confirmBankDelay = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text(
+              'Lưu ý thời gian xử lý giao dịch ngân hàng',
+              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+            ),
+            content: const Text(
+              'Có thể ngân hàng đang xử lý giao dịch, vui lòng chờ thêm hoặc xác nhận báo cáo lỗi.',
+              style: TextStyle(fontSize: 13),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Chờ thêm'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Xác nhận báo cáo lỗi'),
+              ),
+            ],
+          ),
+        );
+        if (confirmBankDelay != true || !mounted) {
+          description.dispose();
+          return;
+        }
+      }
       final ok = await ref
           .read(sellerWalletNotifierProvider.notifier)
           .reportWithdrawalIssue(
             withdrawalId: withdrawal.id,
-            type: result['type']!,
-            description: result['description']!,
+            type: result['type'] as String,
+            description: result['description'] as String,
+            evidenceUrls:
+                (result['evidenceUrls'] as List<String>?) ?? const [],
           );
       if (mounted) {
         final err = ref.read(sellerWalletNotifierProvider).errorMessage;
@@ -1110,6 +1424,197 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
       }
     }
     description.dispose();
+  }
+
+  Future<void> _requestWithdrawalException(
+    WalletWithdrawalModel withdrawal,
+  ) async {
+    final reasonCtrl = TextEditingController();
+    String? reasonError;
+    final evidenceUrls = <String>[];
+    bool uploading = false;
+    final picker = ImagePicker();
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text(
+            'Yêu Cầu Hỗ Trợ Ngoại Lệ',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFDE68A)),
+                  ),
+                  child: const Text(
+                    'Giao dịch đã hoàn tất sau thời hạn đối soát 48 giờ. Yêu cầu ngoại lệ sẽ được chuyển đến Admin/Manager xem xét thủ công và không tự động hoàn tiền.',
+                    style: TextStyle(fontSize: 11.5, color: Color(0xFF92400E)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: reasonCtrl,
+                  maxLines: 4,
+                  onChanged: (_) {
+                    if (reasonError != null) {
+                      setDialogState(() => reasonError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Lý do cần hỗ trợ ngoại lệ *',
+                    border: const OutlineInputBorder(),
+                    errorText: reasonError,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (int i = 0; i < evidenceUrls.length; i++)
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              evidenceUrls[i],
+                              width: 56,
+                              height: 56,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Container(
+                                width: 56,
+                                height: 56,
+                                color: const Color(0xFFF1F5F9),
+                                child: const Icon(Icons.image_outlined, size: 18),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: -6,
+                            right: -6,
+                            child: InkWell(
+                              onTap: () => setDialogState(
+                                () => evidenceUrls.removeAt(i),
+                              ),
+                              child: const CircleAvatar(
+                                radius: 10,
+                                backgroundColor: Colors.red,
+                                child: Icon(
+                                  Icons.close,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (evidenceUrls.length < 3)
+                      OutlinedButton.icon(
+                        onPressed: uploading
+                            ? null
+                            : () async {
+                                final file = await picker.pickImage(
+                                  source: ImageSource.gallery,
+                                  imageQuality: 82,
+                                );
+                                if (file == null) return;
+                                setDialogState(() => uploading = true);
+                                try {
+                                  final url = await ref
+                                      .read(sellerWalletNotifierProvider.notifier)
+                                      .uploadDisputeEvidenceImage(
+                                        file.path,
+                                        folder:
+                                            'secondlife/withdrawals/exceptions',
+                                      );
+                                  setDialogState(() => evidenceUrls.add(url));
+                                } catch (_) {
+                                  setDialogState(() {
+                                    reasonError =
+                                        'Không thể tải ảnh minh chứng lên. Vui lòng thử lại.';
+                                  });
+                                } finally {
+                                  setDialogState(() => uploading = false);
+                                }
+                              },
+                        icon: uploading
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                        label: const Text('Thêm ảnh', style: TextStyle(fontSize: 12)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Đóng'),
+            ),
+            FilledButton(
+              onPressed: uploading
+                  ? null
+                  : () {
+                      final clean = reasonCtrl.text.trim();
+                      if (clean.isEmpty) {
+                        setDialogState(() {
+                          reasonError =
+                              'Vui lòng nhập lý do cần hỗ trợ ngoại lệ.';
+                        });
+                        return;
+                      }
+                      Navigator.pop(ctx, {
+                        'reason': clean,
+                        'evidenceUrls': List<String>.from(evidenceUrls),
+                      });
+                    },
+              child: const Text('Gửi yêu cầu'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      final ok = await ref
+          .read(sellerWalletNotifierProvider.notifier)
+          .requestWithdrawalException(
+            withdrawalId: withdrawal.id,
+            reason: result['reason'] as String,
+            evidenceUrls:
+                (result['evidenceUrls'] as List<String>?) ?? const [],
+          );
+      if (mounted) {
+        final err = ref.read(sellerWalletNotifierProvider).errorMessage;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ok
+                  ? 'Yêu cầu hỗ trợ ngoại lệ đã được ghi nhận để Admin/Manager xem xét.'
+                  : (err ?? 'Không thể gửi yêu cầu hỗ trợ ngoại lệ lúc này.'),
+            ),
+            backgroundColor: ok ? AppColors.success : AppColors.error,
+          ),
+        );
+      }
+    }
+    reasonCtrl.dispose();
   }
 
   Future<void> _cancelWithdrawal(WalletWithdrawalModel withdrawal) async {

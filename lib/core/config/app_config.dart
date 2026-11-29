@@ -84,4 +84,15 @@ class AppConfig {
   static const Duration connectTimeout = Duration(seconds: 30);
   static const Duration receiveTimeout = Duration(seconds: 60);
   static const Duration aiTimeout = Duration(seconds: 120);
+
+  /// Google Sign-In OAuth Client IDs (NEVER include any Google Client Secret)
+  static const String googleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+    defaultValue:
+        '473663185250-h6iu28cqthfjien8hup8ng91tih0ve5u.apps.googleusercontent.com',
+  );
+  static const String googleIosClientId = String.fromEnvironment(
+    'GOOGLE_IOS_CLIENT_ID',
+    defaultValue: '',
+  );
 }

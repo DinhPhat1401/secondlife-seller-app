@@ -1,4 +1,4 @@
-package com.example.secondlife_app_seller
+package com.secondlife.partner
 
 import io.flutter.embedding.android.FlutterActivity
 
