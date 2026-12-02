@@ -813,8 +813,10 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Status Badge & Condition Tag
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -827,6 +829,8 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                             ),
                             child: Text(
                               item.status.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -872,15 +876,20 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            currencyFormatter.format(item.price),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.primary,
+                          Expanded(
+                            child: Text(
+                              currencyFormatter.format(item.price),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
+                              ),
                             ),
                           ),
-                          if (item.shippingWeight != null)
+                          if (item.shippingWeight != null) ...[
+                            const SizedBox(width: 6),
                             Text(
                               '${(item.shippingWeight! / 1000).toStringAsFixed(1)} kg',
                               style: const TextStyle(
@@ -888,6 +897,7 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                                 color: AppColors.textMuted,
                               ),
                             ),
+                          ],
                         ],
                       ),
                     ],

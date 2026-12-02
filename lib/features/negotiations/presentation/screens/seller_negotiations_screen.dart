@@ -446,7 +446,7 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
       case 'EXPIRED':
         return SlBadge.neutral('Hết hạn');
       default:
-        return SlBadge.neutral(status);
+        return SlBadge.neutral('Đang cập nhật');
     }
   }
 

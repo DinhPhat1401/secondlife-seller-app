@@ -304,10 +304,10 @@ class _TamperSealLookupSheetState extends State<TamperSealLookupSheet> {
                     if (_sealResult!.orderCode != null)
                       _buildInfoRow('Mã đơn:', _sealResult!.orderCode!),
                     _buildInfoRow('Trung tâm:', _sealResult!.centerName.isNotEmpty ? _sealResult!.centerName : 'Chưa cập nhật trung tâm'),
-                    _buildInfoRow('Kỹ thuật viên:', _sealResult!.inspectorName.isNotEmpty ? _sealResult!.inspectorName : 'Chưa cập nhật KTV'),
+                    _buildInfoRow('Kỹ thuật viên:', _sealResult!.inspectorName.isNotEmpty ? _sealResult!.inspectorName : 'Chưa cập nhật kỹ thuật viên'),
                     _buildInfoRow('Thời gian dán:', dateFormatter.format(_sealResult!.inspectionDate)),
                     if (_sealResult!.notes != null)
-                      _buildInfoRow('Ghi chú KTV:', _sealResult!.notes!),
+                      _buildInfoRow('Ghi chú kỹ thuật viên:', _sealResult!.notes!),
 
                     // Lịch sử trạm quét GPS
                     if (_sealResult!.scanLogs.isNotEmpty) ...[

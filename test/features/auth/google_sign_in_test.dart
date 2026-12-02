@@ -431,7 +431,7 @@ void main() {
 
       expect(find.byType(SnackBar), findsNothing);
       expect(authRepo.googleLoginCalls, isEmpty);
-      expect(find.text('Kênh Người Bán'), findsOneWidget);
+      expect(find.text('SecondLife Người Bán'), findsOneWidget);
     });
 
     testWidgets(

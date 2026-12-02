@@ -86,7 +86,7 @@ class SellerReputationModel {
 
   /// Trạng thái đánh giá
   String get statusDisplay {
-    switch (assessmentStatus) {
+    switch (assessmentStatus.trim().toUpperCase()) {
       case 'NO_TRANSACTIONS':
         return 'Chưa có đơn hàng hoàn tất';
       case 'INSUFFICIENT_EVIDENCE':
@@ -94,7 +94,7 @@ class SellerReputationModel {
       case 'EVALUATED':
         return 'Đã xếp hạng uy tín';
       default:
-        return assessmentStatus;
+        return 'Đang đánh giá';
     }
   }
 }
@@ -154,7 +154,7 @@ class ReputationHistoryItemModel {
   }
 
   String get eventTitle {
-    switch (eventType) {
+    switch (eventType.trim().toUpperCase()) {
       case 'ORDER_SUCCESSFUL':
         return 'Giao dịch thành công (+ điểm)';
       case 'ORDER_CANCELLED_BY_SELLER':
@@ -166,9 +166,9 @@ class ReputationHistoryItemModel {
       case 'BUYER_REPORT_CONFIRMED':
         return 'Bị báo cáo vi phạm xác thực';
       case 'ADMIN_LIFT_RESTRICTION':
-        return 'Admin gỡ bỏ hạn chế tài khoản';
+        return 'Quản trị viên gỡ bỏ hạn chế tài khoản';
       default:
-        return eventType;
+        return 'Cập nhật điểm uy tín';
     }
   }
 

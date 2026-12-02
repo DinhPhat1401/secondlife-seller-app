@@ -24,7 +24,7 @@ const List<({String label, String code})> kSellerInspectionStatusFilters = [
   (label: 'Tất cả', code: 'ALL'),
   (label: 'Chờ duyệt', code: 'WAITING_APPROVAL'),
   (label: 'Chờ thanh toán', code: 'WAITING_PAYMENT'),
-  (label: 'Chờ hẹn / Giao Hub', code: 'PENDING_DISPATCH_SCHEDULE'),
+  (label: 'Chờ hẹn / Trung tâm kiểm định', code: 'PENDING_DISPATCH_SCHEDULE'),
   (label: 'Đang kiểm định', code: 'IN_PROGRESS'),
   (label: 'Đạt', code: 'PASSED'),
   (label: 'Không đạt', code: 'FAILED'),
@@ -340,51 +340,53 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             borderRadius: BorderRadius.circular(16),
           ),
           title: const Text('Hủy Đơn Hàng'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Chọn lý do hủy đơn theo quy định. Tiền ký quỹ sẽ được hoàn trả 100% cho người mua và điểm uy tín có thể bị ảnh hưởng.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 12),
-              RadioGroup<String>(
-                groupValue: selectedReasonCode,
-                onChanged: (v) {
-                  if (v != null) setDialogState(() => selectedReasonCode = v);
-                },
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    RadioListTile<String>(
-                      contentPadding: EdgeInsets.zero,
-                      value: 'SELLER_OUT_OF_STOCK',
-                      activeColor: AppColors.error,
-                      title: Text(
-                        'Hết hàng / Không còn thiết bị',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    RadioListTile<String>(
-                      contentPadding: EdgeInsets.zero,
-                      value: 'SELLER_CANNOT_FULFILL',
-                      activeColor: AppColors.error,
-                      title: Text(
-                        'Không thể đáp ứng / bàn giao đơn',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Chọn lý do hủy đơn theo quy định. Tiền ký quỹ sẽ được hoàn trả 100% cho người mua và điểm uy tín có thể bị ảnh hưởng.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                RadioGroup<String>(
+                  groupValue: selectedReasonCode,
+                  onChanged: (v) {
+                    if (v != null) setDialogState(() => selectedReasonCode = v);
+                  },
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      RadioListTile<String>(
+                        contentPadding: EdgeInsets.zero,
+                        value: 'SELLER_OUT_OF_STOCK',
+                        activeColor: AppColors.error,
+                        title: Text(
+                          'Hết hàng / Không còn thiết bị',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      RadioListTile<String>(
+                        contentPadding: EdgeInsets.zero,
+                        value: 'SELLER_CANNOT_FULFILL',
+                        activeColor: AppColors.error,
+                        title: Text(
+                          'Không thể đáp ứng / bàn giao đơn',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -557,10 +559,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         return ChoiceChip(
                           label: Text(
                             pct == 100
-                                ? 'Buyer 100%'
+                                ? 'Người mua 100%'
                                 : (pct == 0
-                                      ? 'Seller 100%'
-                                      : 'B $pct / S ${100 - pct}'),
+                                      ? 'Người bán 100%'
+                                      : 'Mua $pct% / Bán ${100 - pct}%'),
                             style: const TextStyle(fontSize: 11),
                           ),
                           selected: selected,
@@ -705,7 +707,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
               borderRadius: BorderRadius.circular(16),
             ),
             title: const Text(
-              'Đặt Lịch Hẹn KTV Tại Nhà',
+              'Đặt Lịch Hẹn Kỹ Thuật Viên Tại Nhà',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             content: SingleChildScrollView(
@@ -838,7 +840,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     controller: noteCtrl,
                     maxLines: 2,
                     decoration: const InputDecoration(
-                      labelText: 'Ghi chú cho KTV (tuỳ chọn)',
+                      labelText: 'Ghi chú cho kỹ thuật viên (tuỳ chọn)',
                       hintText: 'VD: Gọi trước 30 phút, gửi xe hầm B1...',
                       border: OutlineInputBorder(),
                     ),
@@ -1064,7 +1066,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'KTV đã check-in lúc: ${DateFormat('HH:mm - dd/MM/yyyy').format(order.homeCheckedInAt!.toLocal())}',
+                            'Kỹ thuật viên đã check-in lúc: ${DateFormat('HH:mm - dd/MM/yyyy').format(order.homeCheckedInAt!.toLocal())}',
                             style: const TextStyle(
                               color: AppColors.success,
                               fontSize: 12,
@@ -1655,64 +1657,84 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Giá bán hàng',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textSecondary,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Giá bán hàng',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          _currencyFormat.format(order.itemPrice),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
+                          Text(
+                            _currencyFormat.format(order.itemPrice),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          ratePct != null ? 'Phí sàn ($ratePct%)' : 'Phí sàn',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textSecondary,
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            ratePct != null ? 'Phí sàn ($ratePct%)' : 'Phí sàn',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '-${_currencyFormat.format(displayPlatformFee)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
-                            color: AppColors.error,
+                          Text(
+                            '-${_currencyFormat.format(displayPlatformFee)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                              color: AppColors.error,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        const Text(
-                          'Thực nhận vào Ví',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textSecondary,
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          const Text(
+                            'Thực nhận vào Ví',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          _currencyFormat.format(displayNetPayout),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: AppColors.primary,
+                          Text(
+                            _currencyFormat.format(displayNetPayout),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: AppColors.primary,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1875,7 +1897,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Đơn kiểm định tại Trung tâm (Hub): Chặng giao tới Người mua do Trung tâm Kiểm định đóng gói & tạo mã vận đơn Lalamove.',
+                      'Đơn kiểm định tại Trung tâm kiểm định: Chặng giao tới Người mua do Trung tâm Kiểm định đóng gói & tạo mã vận đơn Lalamove.',
                       style: TextStyle(
                         fontSize: 11,
                         color: Color(0xFF115E59),
@@ -2437,13 +2459,15 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
       case 'WAITING_SELLER_APPROVAL':
         return SlBadge.warning('Chờ bạn duyệt');
       case 'WAITING_BUYER_APPROVAL':
-        return SlBadge.warning('Chờ buyer xác nhận');
+        return SlBadge.warning('Chờ người mua xác nhận');
       case 'WAITING_FEE_PAYMENT':
         return SlBadge.warning('Chờ nộp phí');
       case 'CONFIRMED_PENDING_DISPATCH':
         return SlBadge.info('Đủ phí - Chờ gửi');
       case 'DISPATCHED':
         return SlBadge.info('Đang chuyển tới trạm');
+      case 'RECEIVED_AT_CENTER':
+        return SlBadge.info('Trạm đã nhận hàng');
       case 'SCHEDULED':
         return SlBadge.info('Đã hẹn lịch');
       case 'INSPECTING':
@@ -2452,12 +2476,16 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
         return SlBadge.success('Kiểm định ĐẠT');
       case 'FAILED':
         return SlBadge.error('Không đạt');
+      case 'PAYMENT_EXPIRED':
+        return SlBadge.error('Hết hạn thanh toán');
+      case 'COMPLETED':
+        return SlBadge.success('Hoàn tất');
       case 'CANCELLED':
         return SlBadge.error('Đã hủy');
       case 'DELIVERING_TO_BUYER':
-        return SlBadge.success('Đang giao Buyer');
+        return SlBadge.success('Đang giao người mua');
       default:
-        return SlBadge.neutral(status);
+        return SlBadge.neutral('Đang cập nhật');
     }
   }
 
@@ -2721,18 +2749,20 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      order.sellerPaidAt != null
-                          ? 'Trạng thái: Đã thanh toán (${DateFormat('dd/MM HH:mm').format(order.sellerPaidAt!)})'
-                          : (order.sellerFeeShare == 0
-                                ? 'Trạng thái: Miễn phí cho người bán'
-                                : 'Trạng thái: Chưa thanh toán'),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: order.sellerPaidAt != null
-                            ? AppColors.success
-                            : AppColors.textSecondary,
-                        fontStyle: FontStyle.italic,
+                    Expanded(
+                      child: Text(
+                        order.sellerPaidAt != null
+                            ? 'Trạng thái: Đã thanh toán (${DateFormat('dd/MM HH:mm').format(order.sellerPaidAt!)})'
+                            : (order.sellerFeeShare == 0
+                                  ? 'Trạng thái: Miễn phí cho người bán'
+                                  : 'Trạng thái: Chưa thanh toán'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: order.sellerPaidAt != null
+                              ? AppColors.success
+                              : AppColors.textSecondary,
+                          fontStyle: FontStyle.italic,
+                        ),
                       ),
                     ),
                   ],
@@ -2904,24 +2934,31 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.local_shipping_outlined,
-                            size: 16,
-                            color: Color(0xFF1D4ED8),
-                          ),
-                          SizedBox(width: 6),
-                          Text(
-                            'Chặng 1: Gửi Trung Tâm Kiểm Định',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: Color(0xFF1E3A8A),
+                      const Expanded(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.local_shipping_outlined,
+                              size: 16,
+                              color: Color(0xFF1D4ED8),
                             ),
-                          ),
-                        ],
+                            SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Chặng 1: Gửi Trung Tâm Kiểm Định',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Color(0xFF1E3A8A),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       InkWell(
                         onTap: () => context.push(
                           '/shipments/${hubInboundShipment.shipmentId}/tracking',
@@ -2964,11 +3001,14 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Row(
-                        children: const [
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Icon(
                             Icons.assignment_return_outlined,
                             size: 16,
@@ -2976,7 +3016,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           ),
                           SizedBox(width: 6),
                           Text(
-                            'Vận Đơn Hoàn Trả Về Seller',
+                            'Vận đơn hoàn trả về người bán',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
@@ -3088,7 +3128,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Lịch hẹn KTV: ${DateFormat('dd/MM/yyyy').format(order.appointmentScheduledAt!.toLocal())}${order.appointmentShiftLabel.isNotEmpty ? ' • ${order.appointmentShiftLabel}' : ''}',
+                          'Lịch hẹn kỹ thuật viên: ${DateFormat('dd/MM/yyyy').format(order.appointmentScheduledAt!.toLocal())}${order.appointmentShiftLabel.isNotEmpty ? ' • ${order.appointmentShiftLabel}' : ''}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -3355,8 +3395,8 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   ),
                   label: Text(
                     rebookableHubShipment != null
-                        ? 'Tạo Lại Vận Đơn Gửi Hub'
-                        : 'Đã Gói Hàng • Tạo Vận Đơn Gửi Hub',
+                        ? 'Tạo Lại Vận Đơn Gửi Trung Tâm Kiểm Định'
+                        : 'Đã Gói Hàng • Tạo Vận Đơn Gửi Trung Tâm Kiểm Định',
                     style: const TextStyle(
                       fontSize: 12,
                       color: Colors.white,
@@ -3376,7 +3416,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         SnackBar(
                           content: Text(
                             code.isNotEmpty
-                                ? 'Đã tạo vận đơn gửi Hub Lalamove $code thành công!'
+                                ? 'Đã tạo vận đơn gửi Trung tâm kiểm định Lalamove $code thành công!'
                                 : 'Đã tạo vận đơn gửi Trung tâm Kiểm định thành công!',
                           ),
                           backgroundColor: AppColors.success,
@@ -3408,20 +3448,50 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   ),
                   label: Text(
                     order.isAppointmentRejected
-                        ? 'Đặt Lại Lịch KTV'
-                        : 'Đặt Lịch Hẹn KTV',
+                        ? 'Đặt Lại Lịch Kỹ Thuật Viên'
+                        : 'Đặt Lịch Hẹn Kỹ Thuật Viên',
                     style: const TextStyle(fontSize: 12, color: Colors.white),
                   ),
                   onPressed: () => _showScheduleAppointmentDialog(order),
                 ),
               ],
               if (order.homeCheckInExpired)
-                const Text('Đã quá giờ check-in. Trung tâm cần hẹn lại.'),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFCD34D)),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.schedule_rounded,
+                        size: 18,
+                        color: Color(0xFFD97706),
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Đã quá giờ check-in. Trung tâm kiểm định sẽ liên hệ hẹn lại lịch mới.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF92400E),
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (order.canRequestHomeCheckInCode) ...[
                 OutlinedButton.icon(
                   icon: const Icon(Icons.qr_code, size: 16),
                   label: const Text(
-                    'Mã Check-In KTV',
+                    'Mã Check-In Kỹ Thuật Viên',
                     style: TextStyle(fontSize: 12),
                   ),
                   onPressed: () => _showHomeCheckInCodeSheet(order),

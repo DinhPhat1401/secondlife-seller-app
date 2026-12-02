@@ -762,7 +762,7 @@ class SellerInspectionOrderModel {
       case 'AFTERNOON':
         return 'Ca chiều (13:30 - 17:30)';
       default:
-        return appointmentShift ?? '';
+        return 'Theo lịch hẹn';
     }
   }
   bool get isPaymentDeadlineExpired =>
@@ -807,7 +807,7 @@ class SellerInspectionOrderModel {
       case 'SPLIT_50_50':
         return 'Chia đều 50 / 50';
       default:
-        return feePayer;
+        return 'Theo thỏa thuận';
     }
   }
 
@@ -822,7 +822,7 @@ class SellerInspectionOrderModel {
       case 'CONFIRMED_PENDING_DISPATCH':
         return 'Đã đủ phí - Chờ gửi hàng';
       case 'DISPATCHED':
-        return isAtHome ? 'Đã phân công KTV' : 'Đang chuyển tới trung tâm';
+        return isAtHome ? 'Đã phân công kỹ thuật viên' : 'Đang chuyển tới trung tâm';
       case 'RECEIVED_AT_CENTER':
         return 'Trung tâm đã nhận hàng';
       case 'SCHEDULED':
@@ -842,7 +842,7 @@ class SellerInspectionOrderModel {
       case 'DELIVERING_TO_BUYER':
         return 'Đang giao tới người mua';
       default:
-        return status;
+        return 'Đang cập nhật';
     }
   }
 

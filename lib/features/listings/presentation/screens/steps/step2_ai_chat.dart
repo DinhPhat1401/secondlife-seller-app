@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
 import 'package:secondlife_app_seller/features/listings/domain/post_models.dart';
+import 'package:secondlife_app_seller/features/listings/domain/shipping_specs_sync.dart';
 import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_text_field.dart';
@@ -131,6 +132,81 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
       _heightController.text = _formatInput(heightCm / factor, digits);
     });
     _syncPackage();
+  }
+
+  void _syncSpecsToDescription() {
+    _syncPackage();
+    final state = ref.read(createListingNotifierProvider);
+    final pkg = state.shippingPackage;
+    final updated = upsertShippingSpecsInDescription(
+      description: _descController.text,
+      weightKg: pkg.weightGrams > 0 ? pkg.weightGrams / 1000.0 : null,
+      lengthCm: pkg.lengthCm > 0 ? pkg.lengthCm.toDouble() : null,
+      widthCm: pkg.widthCm > 0 ? pkg.widthCm.toDouble() : null,
+      heightCm: pkg.heightCm > 0 ? pkg.heightCm.toDouble() : null,
+      canDisassemble: state.canDisassemble,
+    );
+    setState(() {
+      _descController.text = updated;
+    });
+    ref.read(createListingNotifierProvider.notifier).setDescription(updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Đã đồng bộ thông số kiện hàng vào mô tả sản phẩm.'),
+        backgroundColor: AppColors.success,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _extractSpecsFromDescription() {
+    final parsed = parseShippingSpecsFromText(_descController.text);
+    if (!parsed.hasAny) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Không tìm thấy thông số khối lượng hoặc kích thước trong mô tả.',
+          ),
+          backgroundColor: AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      if (parsed.weightKg != null) {
+        final weightGrams = (parsed.weightKg! * 1000).round();
+        _weightController.text = _formatInput(
+          weightGrams / (_weightUnit == 'kg' ? 1000 : 1),
+          _weightUnit == 'kg' ? 3 : 0,
+        );
+      }
+      final factor = _dimensionUnit == 'm' ? 100 : 1;
+      final digits = _dimensionUnit == 'm' ? 2 : 0;
+      if (parsed.lengthCm != null) {
+        _lengthController.text = _formatInput(parsed.lengthCm! / factor, digits);
+      }
+      if (parsed.widthCm != null) {
+        _widthController.text = _formatInput(parsed.widthCm! / factor, digits);
+      }
+      if (parsed.heightCm != null) {
+        _heightController.text = _formatInput(parsed.heightCm! / factor, digits);
+      }
+    });
+    _syncPackage();
+    if (parsed.canDisassemble != null) {
+      ref
+          .read(createListingNotifierProvider.notifier)
+          .setCanDisassemble(parsed.canDisassemble!);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Đã điền thông số kiện hàng từ mô tả sản phẩm.'),
+        backgroundColor: AppColors.success,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   String _formatInput(double value, int decimalPlaces) {
@@ -665,10 +741,6 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     final l = state.shippingPackage.lengthCm;
     final wid = state.shippingPackage.widthCm;
     final h = state.shippingPackage.heightCm;
-    final volumetricWeightKg = (l * wid * h) / 5000;
-    final actualWeightKg = w / 1000;
-    final isMotorbikeFriendly =
-        actualWeightKg <= 30 && volumetricWeightKg <= 30;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
@@ -1320,41 +1392,95 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                 ),
                 const SizedBox(height: 12),
 
-                // Dynamic Lalamove Vehicle suggestion / validation badge
+                // Bidirectional Shipping Specs <-> Description Sync actions
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        side: BorderSide(
+                          color: AppColors.primary.withValues(alpha: 0.4),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: _syncSpecsToDescription,
+                      icon: const Icon(
+                        Icons.sync_alt_rounded,
+                        size: 15,
+                        color: AppColors.primary,
+                      ),
+                      label: const Text(
+                        'Đồng bộ vào mô tả',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        side: const BorderSide(color: AppColors.border),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: _extractSpecsFromDescription,
+                      icon: const Icon(
+                        Icons.download_outlined,
+                        size: 15,
+                        color: AppColors.textPrimary,
+                      ),
+                      label: const Text(
+                        'Lấy từ mô tả',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Dynamic Lalamove Vehicle validation warning (hide green banner when a vehicle fits)
                 Builder(
                   builder: (_) {
                     final catalog = state.vehicleCatalog;
-                    final suggested = state.suggestedVehicle;
                     final invalidDims = !state.hasValidShippingDimensions;
                     final noVehicleFits =
                         !invalidDims &&
                         catalog != null &&
                         catalog.vehicles.isNotEmpty &&
                         state.fittingVehicles.isEmpty;
+                    final hasCatalogError = state.vehicleCatalogError != null;
+                    if (!invalidDims && !noVehicleFits && !hasCatalogError) {
+                      return const SizedBox.shrink();
+                    }
                     final isError = invalidDims || noVehicleFits;
-                    final badgeColor = isError
-                        ? AppColors.error
-                        : (suggested != null
-                              ? AppColors.success
-                              : (isMotorbikeFriendly
-                                    ? AppColors.success
-                                    : AppColors.info));
-                    final badgeBg = isError
-                        ? AppColors.errorLight
-                        : (suggested != null || isMotorbikeFriendly
-                              ? AppColors.successLight
-                              : AppColors.infoLight);
+                    final badgeColor = isError ? AppColors.error : AppColors.warning;
+                    final badgeBg = isError ? AppColors.errorLight : AppColors.warningLight;
                     final message = state.isLengthLessThanWidth
                         ? 'Chiều dài phải lớn hơn hoặc bằng chiều rộng (Dài ≥ Rộng).'
                         : invalidDims
                         ? 'Vui lòng nhập đầy đủ khối lượng (≥ 1g) và Dài/Rộng/Cao (≥ ${catalog?.minDimensionCm ?? 1} cm).'
                         : noVehicleFits
                         ? 'Kiện hàng (${(w / 1000).toStringAsFixed(1)} kg, $l×$wid×$h cm) vượt giới hạn các phương tiện Lalamove hỗ trợ.'
-                        : suggested != null
-                        ? 'Phù hợp Lalamove: ${suggested.serviceType}${suggested.description.isNotEmpty ? " (${suggested.description})" : ""} • ${(w / 1000).toStringAsFixed(1)} kg'
-                        : (isMotorbikeFriendly
-                              ? 'Khối lượng: ${(w / 1000).toStringAsFixed(1)} kg - Phù hợp giao bằng Xe Máy Lalamove (Tiết kiệm)'
-                              : 'Khối lượng: ${(w / 1000).toStringAsFixed(1)} kg - Yêu cầu Xe Bán Tải / Xe Tải Lalamove');
+                        : 'Không thể tải danh sách phương tiện Lalamove.';
                     return Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -1367,11 +1493,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                       child: Row(
                         children: [
                           Icon(
-                            isError
-                                ? Icons.warning_amber_rounded
-                                : (isMotorbikeFriendly
-                                      ? Icons.two_wheeler_outlined
-                                      : Icons.local_shipping_outlined),
+                            Icons.warning_amber_rounded,
                             size: 20,
                             color: badgeColor,
                           ),
@@ -1386,7 +1508,7 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
                               ),
                             ),
                           ),
-                          if (state.vehicleCatalogError != null)
+                          if (hasCatalogError)
                             TextButton(
                               onPressed: () => ref
                                   .read(createListingNotifierProvider.notifier)

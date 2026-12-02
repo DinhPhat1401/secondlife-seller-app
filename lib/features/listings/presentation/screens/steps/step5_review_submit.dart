@@ -310,7 +310,7 @@ class Step5ReviewSubmit extends ConsumerWidget {
                   'Khối lượng: ${(state.shippingPackage.weightGrams / 1000).toStringAsFixed(2)} kg (${state.shippingPackage.weightGrams}g)\n'
                   'Kích thước (D x R x C): ${state.shippingPackage.lengthCm} x ${state.shippingPackage.widthCm} x ${state.shippingPackage.heightCm} cm\n'
                   'Tháo rời khi vận chuyển: ${state.canDisassemble ? "Có (Tháo rời được)" : "Không (Nguyên khối)"}'
-                  '${state.suggestedVehicle != null ? "\nPhương tiện Lalamove phù hợp: ${state.suggestedVehicle!.serviceType}" : ""}',
+                  '${state.suggestedVehicle != null ? "\nPhương tiện Lalamove phù hợp: ${state.suggestedVehicle!.serviceTypeLabel}" : ""}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,

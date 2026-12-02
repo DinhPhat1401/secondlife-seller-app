@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/responsive/responsive.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,10 +20,49 @@ import '../../reputation/presentation/reputation_providers.dart';
 import '../../shipments/presentation/return_shipping_providers.dart';
 import '../../wallet/presentation/wallet_providers.dart';
 
-class DashboardTab extends ConsumerWidget {
+class DashboardTab extends ConsumerStatefulWidget {
   final void Function(int tabIndex, {String? listingStatus})? onSelectTab;
 
   const DashboardTab({super.key, this.onSelectTab});
+
+  @override
+  ConsumerState<DashboardTab> createState() => _DashboardTabState();
+}
+
+class _DashboardTabState extends ConsumerState<DashboardTab> {
+  bool _restrictionBannerDismissed = false;
+  Timer? _restrictionDismissTimer;
+
+  @override
+  void dispose() {
+    _restrictionDismissTimer?.cancel();
+    super.dispose();
+  }
+
+  void _ensureRestrictionAutoDismiss(bool isRestricted) {
+    if (!isRestricted) {
+      _restrictionDismissTimer?.cancel();
+      _restrictionDismissTimer = null;
+      return;
+    }
+    if (_restrictionBannerDismissed || _restrictionDismissTimer != null) {
+      return;
+    }
+    _restrictionDismissTimer = Timer(const Duration(seconds: 15), () {
+      if (!mounted) return;
+      setState(() {
+        _restrictionBannerDismissed = true;
+      });
+    });
+  }
+
+  void _dismissRestrictionBanner() {
+    _restrictionDismissTimer?.cancel();
+    _restrictionDismissTimer = null;
+    setState(() {
+      _restrictionBannerDismissed = true;
+    });
+  }
 
   void _navigateToTab(
     BuildContext context,
@@ -34,8 +75,8 @@ class DashboardTab extends ConsumerWidget {
           .read(sellerListingsNotifierProvider.notifier)
           .filterByStatus(listingStatus);
     }
-    if (onSelectTab != null) {
-      onSelectTab!(tabIndex, listingStatus: listingStatus);
+    if (widget.onSelectTab != null) {
+      widget.onSelectTab!(tabIndex, listingStatus: listingStatus);
     } else {
       context.go('/dashboard?tab=$tabIndex');
     }
@@ -101,7 +142,7 @@ class DashboardTab extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
     final creditState = ref.watch(creditNotifierProvider);
     final walletState = ref.watch(sellerWalletNotifierProvider);
@@ -111,6 +152,21 @@ class DashboardTab extends ConsumerWidget {
     final orderState = ref.watch(orderListNotifierProvider);
     final reputationState = ref.watch(reputationNotifierProvider);
     final returnDebtState = ref.watch(returnShippingDebtProvider);
+    final isSellingRestricted =
+        reputationState.reputation?.sellingRestricted == true;
+    _ensureRestrictionAutoDismiss(isSellingRestricted);
+    final reviewSummary = reputationState.reviewSummary;
+    final completedOrdersCount = orderState.orders
+        .where((o) => o.status == OrderStatus.delivered)
+        .length;
+    final activeOrdersCount = orderState.orders
+        .where(
+          (o) =>
+              o.status == OrderStatus.confirmed ||
+              o.status == OrderStatus.pending ||
+              o.status == OrderStatus.shipping,
+        )
+        .length;
     final user = authState.user;
     final currencyFormatter = NumberFormat.currency(
       locale: 'vi_VN',
@@ -416,14 +472,14 @@ class DashboardTab extends ConsumerWidget {
                   ),
                 ],
 
-                // Banner: Reputation Restriction Alert
-                if (reputationState.reputation?.sellingRestricted == true) ...[
+                // Banner: Reputation Restriction Alert (auto-dismisses after 15s)
+                if (isSellingRestricted && !_restrictionBannerDismissed) ...[
                   InkWell(
                     onTap: () => context.push('/reputation'),
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
                       margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
                       decoration: BoxDecoration(
                         color: AppColors.warningLight,
                         borderRadius: BorderRadius.circular(16),
@@ -432,15 +488,15 @@ class DashboardTab extends ConsumerWidget {
                           width: 1.2,
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.warning_amber_rounded,
                             color: AppColors.warning,
                             size: 26,
                           ),
-                          SizedBox(width: 12),
-                          Expanded(
+                          const SizedBox(width: 12),
+                          const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -463,10 +519,15 @@ class DashboardTab extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          Icon(
-                            Icons.arrow_forward_ios_rounded,
-                            size: 14,
-                            color: AppColors.warning,
+                          IconButton(
+                            onPressed: _dismissRestrictionBanner,
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppColors.warning,
+                            ),
+                            tooltip: 'Đóng thông báo',
+                            visualDensity: VisualDensity.compact,
                           ),
                         ],
                       ),
@@ -499,23 +560,30 @@ class DashboardTab extends ConsumerWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Row(
-                                  children: [
-                                    Icon(
-                                      Icons.account_balance_wallet_outlined,
-                                      color: AppColors.primary,
-                                      size: 20,
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Số Dư Ví Nội Bộ',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
+                                const Expanded(
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.account_balance_wallet_outlined,
+                                        color: AppColors.primary,
+                                        size: 20,
                                       ),
-                                    ),
-                                  ],
+                                      SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          'Số Dư Ví Nội Bộ',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 GestureDetector(
                                   onTap: () => context.push('/wallet'),
                                   child: const Text(
@@ -631,24 +699,31 @@ class DashboardTab extends ConsumerWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Row(
-                                  children: [
-                                    Icon(
-                                      Icons.stars_rounded,
-                                      color: Color(0xFFF59E0B),
-                                      size: 20,
-                                    ),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'Tín Dụng SecondLife',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
+                                const Expanded(
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.stars_rounded,
+                                        color: Color(0xFFF59E0B),
+                                        size: 20,
                                       ),
-                                    ),
-                                  ],
+                                      SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          'Tín Dụng SecondLife',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 GestureDetector(
                                   onTap: () => context.push('/credits/buy'),
                                   child: Container(
@@ -821,18 +896,23 @@ class DashboardTab extends ConsumerWidget {
                     const SizedBox(width: 12),
                     _buildStatBox(
                       context,
-                      orderState.orders
-                          .where(
-                            (o) =>
-                                o.status == OrderStatus.confirmed ||
-                                o.status == OrderStatus.pending ||
-                                o.status == OrderStatus.shipping,
-                          )
-                          .length
-                          .toString(),
-                      'Đơn hàng',
+                      activeOrdersCount.toString(),
+                      'Đơn đang xử lý',
                       Icons.local_shipping_outlined,
                       AppColors.primary,
+                      onTap: () => _navigateToTab(context, ref, 2),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _buildStatBox(
+                      context,
+                      completedOrdersCount.toString(),
+                      'Đơn hoàn tất',
+                      Icons.task_alt_rounded,
+                      const Color(0xFF0D9488),
                       onTap: () => _navigateToTab(context, ref, 2),
                     ),
                     const SizedBox(width: 12),
@@ -960,14 +1040,41 @@ class DashboardTab extends ConsumerWidget {
                     ),
                   ),
                   title: const Text(
-                    'Điểm Uy Tín Người Bán',
+                    'Điểm Uy Tín & Đánh Giá',
                     style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                   ),
-                  subtitle: Text(
-                    reputationState.reputation?.score != null
-                        ? '${reputationState.reputation!.score!.toStringAsFixed(0)}/100 điểm • ${reputationState.reputation!.tierName}'
-                        : 'Xem đánh giá uy tín và lịch sử vi phạm',
-                    style: const TextStyle(fontSize: 12),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        reputationState.reputation?.score != null
+                            ? '${reputationState.reputation!.score!.toStringAsFixed(0)}/100 điểm • ${reputationState.reputation!.tierName}'
+                            : 'Xem đánh giá uy tín và lịch sử vi phạm',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      if (reviewSummary != null &&
+                          reviewSummary.totalReviews > 0) ...[
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 14,
+                              color: Color(0xFFF59E0B),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              '${reviewSummary.averageRating.toStringAsFixed(1)}/5 (${reviewSummary.totalReviews} đánh giá)',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                   trailing: const Icon(
                     Icons.chevron_right_rounded,

@@ -283,50 +283,52 @@ class _ChatConversationScreenState
                   ),
                 ],
               ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (room.postPrice != null && room.postPrice! > 0) ...[
-                    Text(
-                      'Giá niêm yết: ${currencyFormat.format(room.postPrice)}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (room.postPrice != null && room.postPrice! > 0) ...[
+                      Text(
+                        'Giá niêm yết: ${currencyFormat.format(room.postPrice)}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    TextField(
+                      controller: priceController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        labelText: 'Mức giá đề xuất (VNĐ)',
+                        hintText: 'Ví dụ: 5000000',
+                        suffixText: 'đ',
+                        errorText: errorText,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onChanged: (_) {
+                        if (errorText != null) {
+                          setDialogState(() => errorText = null);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Mức giá này sẽ được gửi vào khung chat để người mua xem và chấp nhận hoặc từ chối.',
+                      style: TextStyle(
+                        fontSize: 11.5,
                         color: AppColors.textSecondary,
+                        height: 1.3,
                       ),
                     ),
-                    const SizedBox(height: 10),
                   ],
-                  TextField(
-                    controller: priceController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: 'Mức giá đề xuất (VNĐ)',
-                      hintText: 'Ví dụ: 5000000',
-                      suffixText: 'đ',
-                      errorText: errorText,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    onChanged: (_) {
-                      if (errorText != null) {
-                        setDialogState(() => errorText = null);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Mức giá này sẽ được gửi vào khung chat để người mua xem và chấp nhận hoặc từ chối.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textSecondary,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
+                ),
               ),
               actions: [
                 TextButton(
@@ -995,8 +997,8 @@ class _ChatConversationScreenState
                       Expanded(
                         child: Text(
                           isAtHome
-                              ? 'KTV kiểm định tại nhà'
-                              : 'Tại Hub (${centerName ?? 'Trung tâm SecondLife'})',
+                              ? 'Kỹ thuật viên kiểm định tại nhà'
+                              : 'Tại trung tâm kiểm định (${centerName ?? 'Trung tâm SecondLife'})',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -1076,12 +1078,16 @@ class _ChatConversationScreenState
                             color: AppColors.textSecondary,
                           ),
                         ),
-                        Text(
-                          currencyFormat.format(sellerFeeShare),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFFC2410C),
+                        Expanded(
+                          child: Text(
+                            currencyFormat.format(sellerFeeShare),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFFC2410C),
+                            ),
                           ),
                         ),
                       ],

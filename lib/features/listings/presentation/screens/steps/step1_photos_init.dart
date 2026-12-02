@@ -652,14 +652,15 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Hệ thống AI nhận diện hình ảnh của bạn có logo hoặc đặc điểm thuộc thương hiệu khác với thương hiệu bạn đã nhập.',
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-            ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Hệ thống AI nhận diện hình ảnh của bạn có logo hoặc đặc điểm thuộc thương hiệu khác với thương hiệu bạn đã nhập.',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(12),
@@ -726,6 +727,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
               ),
             ),
           ],
+          ),
         ),
         actions: [
           TextButton(
@@ -850,11 +852,12 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         contentPadding: const EdgeInsets.all(20),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 56,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
               height: 56,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
@@ -1000,6 +1003,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
               ),
             ),
           ],
+          ),
         ),
         actions: [
           Row(

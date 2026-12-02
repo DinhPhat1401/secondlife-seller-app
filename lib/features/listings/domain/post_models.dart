@@ -246,6 +246,68 @@ String formatParcelFromBaseInteger(int value, int decimalPlaces) {
   return frac.isEmpty ? '$whole' : '$whole.$frac';
 }
 
+String formatVehicleTypeLabel(String? raw) {
+  final code = (raw ?? '').trim().toUpperCase();
+  if (code.isEmpty) return 'Xe vận chuyển';
+  switch (code) {
+    case 'MOTORCYCLE':
+    case 'BIKE':
+    case 'MOTORBIKE':
+      return 'Xe máy';
+    case 'WALKER':
+      return 'Giao hàng đi bộ';
+    case 'SEDAN':
+    case 'CAR':
+      return 'Xe ô tô';
+    case 'VAN':
+      return 'Xe Van';
+    case 'VAN_500':
+    case 'LD_VAN_500':
+      return 'Xe Van 500kg';
+    case 'VAN_1000':
+    case 'LD_VAN_1000':
+      return 'Xe Van 1 tấn';
+    case 'PICKUP':
+      return 'Xe bán tải';
+    case 'TRUCK':
+      return 'Xe tải';
+    case 'TRUCK_500':
+    case 'LD_TRUCK_500':
+    case 'TRUCK_500_KG':
+    case 'TRUCK500':
+      return 'Xe tải 500kg';
+    case 'TRUCK_1000':
+    case 'LD_TRUCK_1000':
+    case 'TRUCK_1000_KG':
+    case 'TRUCK1000':
+      return 'Xe tải 1 tấn';
+    case 'TRUCK_1500':
+    case 'LD_TRUCK_1500':
+    case 'TRUCK_1500_KG':
+      return 'Xe tải 1,5 tấn';
+    case 'TRUCK_2000':
+    case 'LD_TRUCK_2000':
+    case 'TRUCK_2000_KG':
+      return 'Xe tải 2 tấn';
+    default:
+      final match = RegExp(r'(VAN|TRUCK)[_\s-]*(\d+)').firstMatch(code);
+      if (match != null) {
+        final kind = match.group(1) == 'VAN' ? 'Xe Van' : 'Xe tải';
+        final kg = int.tryParse(match.group(2)!);
+        if (kg != null && kg >= 1000 && kg % 1000 == 0) {
+          return '$kind ${kg ~/ 1000} tấn';
+        }
+        if (kg != null) {
+          return '$kind ${kg}kg';
+        }
+      }
+      if (code.contains('VAN')) return 'Xe Van';
+      if (code.contains('TRUCK')) return 'Xe tải';
+      if (code.contains('MOTOR') || code.contains('BIKE')) return 'Xe máy';
+      return 'Xe vận chuyển';
+  }
+}
+
 class ShippingVehicleLimitModel {
   final String serviceType;
   final String description;
@@ -264,6 +326,8 @@ class ShippingVehicleLimitModel {
     required this.maxWidthCm,
     required this.maxHeightCm,
   });
+
+  String get serviceTypeLabel => formatVehicleTypeLabel(serviceType);
 
   factory ShippingVehicleLimitModel.fromJson(Map<String, dynamic> json) {
     return ShippingVehicleLimitModel(

@@ -388,6 +388,10 @@ class _ShipmentTrackingScreenState
                     const SizedBox(height: 14),
                     _buildLiveDriverMapCard(tracking),
                   ],
+                  if (tracking.pendingDeliveryProofLabel != null) ...[
+                    const SizedBox(height: 14),
+                    _buildPendingPodBanner(tracking),
+                  ],
                   if (tracking.podUrl != null &&
                       tracking.podUrl!.isNotEmpty) ...[
                     const SizedBox(height: 14),
@@ -710,16 +714,21 @@ class _ShipmentTrackingScreenState
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    t.actualFee != null
-                        ? 'Cước vận chuyển thực tế'
-                        : 'Cước vận chuyển Lalamove',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF64748B),
-                      fontWeight: FontWeight.w500,
+                  Expanded(
+                    child: Text(
+                      t.actualFee != null
+                          ? 'Cước vận chuyển thực tế'
+                          : 'Cước vận chuyển Lalamove',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     _currencyFormat.format(displayFee),
                     style: const TextStyle(
@@ -1283,6 +1292,62 @@ class _ShipmentTrackingScreenState
                       ),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingPodBanner(ShipmentTrackingModel t) {
+    final label = t.pendingDeliveryProofLabel!;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFCD34D)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF3C7),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.fact_check_outlined,
+              size: 20,
+              color: Color(0xFFB45309),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  t.proofOfDeliveryAt != null
+                      ? 'Ghi nhận lúc ${formatShipmentTimestamp(t.proofOfDeliveryAt)}. Hệ thống sẽ tự động hoàn tất ngay khi Lalamove xác nhận chốt vận đơn.'
+                      : 'Tài xế đã ghi nhận bằng chứng giao hàng. Hệ thống sẽ tự động hoàn tất ngay khi Lalamove chốt vận đơn.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFFB45309),
+                    height: 1.35,
+                  ),
                 ),
               ],
             ),

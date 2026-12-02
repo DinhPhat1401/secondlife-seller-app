@@ -41,17 +41,19 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text('Xác nhận mua gói ${pkg.name}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Giá gói: ${_currencyFormat.format(pkg.price)}'),
-            const SizedBox(height: 8),
-            const Text(
-              'Số tiền sẽ được trừ trực tiếp từ số dư ví SecondLife của bạn và điểm tín dụng sẽ được cộng ngay lập tức.',
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-            ),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Giá gói: ${_currencyFormat.format(pkg.price)}'),
+              const SizedBox(height: 8),
+              const Text(
+                'Số tiền sẽ được trừ trực tiếp từ số dư ví SecondLife của bạn và điểm tín dụng sẽ được cộng ngay lập tức.',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -102,19 +104,21 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
               ),
             ],
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Bạn đã kích hoạt thành công gói ${pkg.name}:'),
-              const SizedBox(height: 8),
-              if (pkg.postCredits > 0)
-                Text('• +${pkg.postCredits} lượt đăng bài gia dụng', style: const TextStyle(fontWeight: FontWeight.bold)),
-              if (pkg.chatCredits > 0)
-                Text('• +${pkg.chatCredits} lượt chat trợ lý AI', style: const TextStyle(fontWeight: FontWeight.bold)),
-              if (pkg.valuationCredits > 0)
-                Text('• +${pkg.valuationCredits} lượt định giá AI thông minh', style: const TextStyle(fontWeight: FontWeight.bold)),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Bạn đã kích hoạt thành công gói ${pkg.name}:'),
+                const SizedBox(height: 8),
+                if (pkg.postCredits > 0)
+                  Text('• +${pkg.postCredits} lượt đăng bài gia dụng', style: const TextStyle(fontWeight: FontWeight.bold)),
+                if (pkg.chatCredits > 0)
+                  Text('• +${pkg.chatCredits} lượt chat trợ lý AI', style: const TextStyle(fontWeight: FontWeight.bold)),
+                if (pkg.valuationCredits > 0)
+                  Text('• +${pkg.valuationCredits} lượt định giá AI thông minh', style: const TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
           ),
           actions: [
             ElevatedButton(

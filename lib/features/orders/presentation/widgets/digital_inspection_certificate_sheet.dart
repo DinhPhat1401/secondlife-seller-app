@@ -189,7 +189,7 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                                   : Icons.hub_outlined,
                               order.orderType.toUpperCase() == 'AT_HOME'
                                   ? 'Kiểm định tại nhà'
-                                  : 'Kiểm định tại Hub',
+                                  : 'Tại trung tâm kiểm định',
                             ),
                           ],
                         ),
@@ -403,12 +403,14 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
       children: [
         Icon(icon, size: 14, color: const Color(0xFF334155)),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF334155),
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF334155),
+            ),
           ),
         ),
       ],

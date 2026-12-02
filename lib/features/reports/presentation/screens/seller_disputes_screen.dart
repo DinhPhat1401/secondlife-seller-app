@@ -22,6 +22,34 @@ const _reasonLabels = <String, String>{
   'DUPLICATE_LISTING': 'Tin đăng trùng lặp',
 };
 
+String _disputeReasonLabel(String code) =>
+    _reasonLabels[code.trim().toUpperCase()] ?? 'Lý do khác';
+
+String _disputeStatusLabel(String status) =>
+    switch (status.trim().toUpperCase()) {
+      'OPEN' => 'Chờ giải trình',
+      'IN_REVIEW' => 'Đang BQT xử lý',
+      'CONFIRMED' => 'Đã xác nhận',
+      'DISMISSED' => 'Đã bác bỏ',
+      'RESOLVED' => 'Đã giải quyết',
+      'CLOSED' => 'Đã đóng',
+      'PENDING' => 'Chờ xử lý',
+      _ => 'Đang xử lý',
+    };
+
+String _resolutionActionLabel(String action) =>
+    switch (action.trim().toUpperCase()) {
+      'REFUND_BUYER' || 'FULL_REFUND' => 'Hoàn tiền cho người mua',
+      'PARTIAL_REFUND' => 'Hoàn tiền một phần cho người mua',
+      'RETURN_AND_REFUND' || 'RETURN_REFUND' => 'Trả hàng và hoàn tiền',
+      'RELEASE_TO_SELLER' || 'RELEASE_ESCROW' => 'Giải ngân cho người bán',
+      'DISMISS' || 'DISMISSED' || 'NO_ACTION' => 'Bác bỏ khiếu nại',
+      'PENALIZE_SELLER' => 'Xử phạt người bán',
+      'WARNING' => 'Cảnh cáo vi phạm',
+      'SUSPEND_SELLER' => 'Tạm khóa tài khoản người bán',
+      _ => 'Đã có quyết định xử lý',
+    };
+
 class SellerDisputesScreen extends ConsumerStatefulWidget {
   final String? initialReportId;
 
@@ -234,7 +262,7 @@ class _SellerDisputesScreenState extends ConsumerState<SellerDisputesScreen> {
               ],
               const SizedBox(height: 4),
               Text(
-                _reasonLabels[report.reasonCode] ?? report.reasonCode,
+                _disputeReasonLabel(report.reasonCode),
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: AppColors.error,
@@ -409,13 +437,7 @@ class _SellerDisputesScreenState extends ConsumerState<SellerDisputesScreen> {
     ),
   );
 
-  String _statusLabel(String status) => switch (status) {
-    'OPEN' => 'Chờ giải trình',
-    'IN_REVIEW' => 'Đang BQT xử lý',
-    'CONFIRMED' => 'Đã xác nhận',
-    'DISMISSED' => 'Đã bác bỏ',
-    _ => status,
-  };
+  String _statusLabel(String status) => _disputeStatusLabel(status);
 
   Color _statusColor(String status) => switch (status) {
     'CONFIRMED' => AppColors.error,
@@ -537,7 +559,7 @@ class _SellerDisputeDetailSheetState
             shrinkWrap: true,
             children: [
               Text(
-                _reasonLabels[report.reasonCode] ?? report.reasonCode,
+                _disputeReasonLabel(report.reasonCode),
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -558,7 +580,7 @@ class _SellerDisputeDetailSheetState
               if (detailAsync.isLoading)
                 const LinearProgressIndicator(minHeight: 2),
               const SizedBox(height: 6),
-              Text('Trạng thái: ${report.status}'),
+              Text('Trạng thái: ${_disputeStatusLabel(report.status)}'),
               if (report.orderId != null) Text('Mã đơn: ${report.orderId}'),
               if (report.createdAt != null)
                 Text(
@@ -647,10 +669,12 @@ class _SellerDisputeDetailSheetState
                 const SizedBox(height: 4),
                 Text(report.decisionReason!),
                 if (report.resolutionAction != null)
-                  Text('Hướng xử lý: ${report.resolutionAction}'),
+                  Text(
+                    'Hướng xử lý: ${_resolutionActionLabel(report.resolutionAction!)}',
+                  ),
                 if (report.refundAmount != null)
                   Text(
-                    'Số tiền hoàn Buyer: ${currency.format(report.refundAmount)}',
+                    'Số tiền hoàn người mua: ${currency.format(report.refundAmount)}',
                   ),
               ],
 

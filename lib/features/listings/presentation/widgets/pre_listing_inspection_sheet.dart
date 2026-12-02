@@ -229,7 +229,7 @@ class _PreListingInspectionSheetState
                     border: Border.all(color: Colors.cyan.shade200),
                   ),
                   child: Text(
-                    'Thiết bị giá trị cao cần được KTV SecondLife kiểm định đạt chuẩn trước khi hiển thị công khai trên sàn. Hãy chọn hình thức kiểm định, lấy báo giá và thanh toán trong vòng 12 giờ.',
+                    'Thiết bị giá trị cao cần được kỹ thuật viên SecondLife kiểm định đạt chuẩn trước khi hiển thị công khai trên sàn. Hãy chọn hình thức kiểm định, lấy báo giá và thanh toán trong vòng 12 giờ.',
                     style: TextStyle(
                       fontSize: 12,
                       color: Colors.cyan.shade900,
@@ -281,7 +281,7 @@ class _PreListingInspectionSheetState
                         child: _typeChip(
                           value: 'AT_HOME',
                           title: 'Tại Nhà',
-                          subtitle: 'KTV đến tận nơi',
+                          subtitle: 'Kỹ thuật viên đến tận nơi',
                           icon: Icons.home_repair_service_outlined,
                         ),
                       ),
@@ -343,7 +343,7 @@ class _PreListingInspectionSheetState
                             ),
                           ] else
                             _feeRow(
-                              'Phí di chuyển KTV (2 chiều)',
+                              'Phí di chuyển kỹ thuật viên (2 chiều)',
                               _quote!.travelFee,
                             ),
                           const Divider(height: 16),

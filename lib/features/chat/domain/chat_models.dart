@@ -123,7 +123,7 @@ String? _parseSystemPayloadToPreview(Map parsed) {
 
   if (type == 'INSPECTION_PROPOSAL') {
     final method = parsed['method']?.toString().toUpperCase();
-    final methodLabel = method == 'AT_HOME' ? 'tại nhà' : 'tại Hub';
+    final methodLabel = method == 'AT_HOME' ? 'tại nhà' : 'tại trung tâm kiểm định';
     final buyerPct = _parseChatInt(parsed['buyerFeePercent']);
     final feeSplit = (parsed['feeSplit'] ?? parsed['feePayer'])
         ?.toString()
@@ -272,7 +272,7 @@ List<ChatMessageModel> sellerChatMessagesForDisplay(
   List<ChatMessageModel> messages,
 ) {
   final legacySummary = RegExp(
-    r'^Mình đề xuất kiểm định (tại nhà người bán|tại Hub) với tổng phí dự kiến .+; phương án chia phí: .+\. Mình chưa thanh toán, nhờ bạn xem và phản hồi giúp nhé\.$',
+    r'^Mình đề xuất kiểm định (tại nhà người bán|tại Hub|tại trung tâm kiểm định) với tổng phí dự kiến .+; phương án chia phí: .+\. Mình chưa thanh toán, nhờ bạn xem và phản hồi giúp nhé\.$',
   );
   final filtered = <ChatMessageModel>[];
   final seenProposalKeys = <String>{};

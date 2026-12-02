@@ -91,9 +91,66 @@ class SlBadge extends StatelessWidget {
         fg = AppColors.success;
         display = 'Đã duyệt';
         break;
+      case 'RESERVED':
+        bg = AppColors.warningLight;
+        fg = AppColors.warning;
+        display = 'Đã giữ chỗ';
+        break;
+      case 'SOLD':
+        bg = AppColors.successLight;
+        fg = AppColors.success;
+        display = 'Đã bán';
+        break;
+      case 'HIDDEN':
+        bg = AppColors.divider;
+        fg = AppColors.textSecondary;
+        display = 'Đã ẩn';
+        break;
+      case 'EXPIRED':
+        bg = AppColors.errorLight;
+        fg = AppColors.error;
+        display = 'Hết hạn';
+        break;
+      case 'SHIPPING':
+        bg = AppColors.infoLight;
+        fg = AppColors.info;
+        display = 'Đang giao hàng';
+        break;
+      case 'RETURNED':
+        bg = AppColors.warningLight;
+        fg = AppColors.warning;
+        display = 'Đã hoàn hàng';
+        break;
+      case 'CONFIRMED':
+        bg = AppColors.infoLight;
+        fg = AppColors.info;
+        display = 'Đã xác nhận';
+        break;
+      case 'PAID':
+        bg = AppColors.successLight;
+        fg = AppColors.success;
+        display = 'Đã thanh toán';
+        break;
+      case 'UNPAID':
+        bg = AppColors.warningLight;
+        fg = AppColors.warning;
+        display = 'Chưa thanh toán';
+        break;
+      case 'OPEN':
+      case 'IN_REVIEW':
+        bg = AppColors.warningLight;
+        fg = AppColors.warning;
+        display = 'Đang xem xét';
+        break;
+      case 'DISMISSED':
+        bg = AppColors.divider;
+        fg = AppColors.textSecondary;
+        display = 'Đã bác bỏ';
+        break;
       default:
         bg = AppColors.divider;
         fg = AppColors.textPrimary;
+        display = 'Đang cập nhật';
         break;
     }
 
@@ -114,6 +171,8 @@ class SlBadge extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: textColor,
           fontSize: 12,

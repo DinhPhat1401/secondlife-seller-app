@@ -198,8 +198,15 @@ class CreditLedgerItemModel {
         return 'Hoàn trả lượt';
       case 'BONUS':
         return 'Thưởng đăng ký';
+      case 'ADJUSTMENT':
+        return 'Điều chỉnh hệ thống';
+      case 'EXPIRE':
+      case 'EXPIRED':
+        return 'Hết hạn lượt';
+      case 'ADMIN_GRANT':
+        return 'Cộng lượt từ hệ thống';
       default:
-        return entryType;
+        return 'Giao dịch tín dụng';
     }
   }
 
@@ -212,8 +219,12 @@ class CreditLedgerItemModel {
         return 'Lượt Chat AI';
       case 'VALUATION':
         return 'Lượt định giá AI';
+      case 'POST':
+        return 'Lượt đăng tin';
+      case 'AI_VALUATION':
+        return 'Lượt định giá AI';
       default:
-        return creditType;
+        return 'Tín dụng dịch vụ';
     }
   }
 }

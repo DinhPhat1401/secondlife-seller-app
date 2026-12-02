@@ -500,10 +500,19 @@ class _ShopInfoStepState extends ConsumerState<ShopInfoStep> {
                 color: AppColors.textMuted,
               ),
               validator: (v) {
-                if (v == null || v.trim().isEmpty) {
+                final trimmed = v?.trim() ?? '';
+                if (trimmed.isEmpty) {
                   return 'Vui lòng nhập tên shop';
                 }
-                if (v.trim().length > 30) return 'Tên shop tối đa 30 ký tự';
+                if (trimmed.length < 5) {
+                  return 'Tên shop phải có ít nhất 5 ký tự';
+                }
+                if (trimmed.length > 30) {
+                  return 'Tên shop tối đa 30 ký tự';
+                }
+                if (!RegExp(r'^[\p{L}\p{N}\s]+$', unicode: true).hasMatch(trimmed)) {
+                  return 'Tên shop không được chứa ký tự đặc biệt';
+                }
                 return null;
               },
             ),

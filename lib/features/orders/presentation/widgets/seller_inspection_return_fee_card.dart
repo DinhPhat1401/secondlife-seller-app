@@ -42,7 +42,7 @@ class _SellerInspectionReturnFeeCardState
       builder: (ctx) => AlertDialog(
         title: const Text('Xác Nhận Nộp Cước Hoàn'),
         content: Text(
-          'Hệ thống sẽ trừ ${_currencyFormat.format(amountToPay)} từ Ví SecondLife của bạn để thanh toán phần cước hoàn trả từ Hub.',
+          'Hệ thống sẽ trừ ${_currencyFormat.format(amountToPay)} từ Ví SecondLife của bạn để thanh toán phần cước hoàn trả từ trung tâm kiểm định.',
         ),
         actions: [
           TextButton(
@@ -155,7 +155,7 @@ class _SellerInspectionReturnFeeCardState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Đối Soát & Công Nợ Cước Hoàn Từ Hub',
+                      'Đối Soát & Công Nợ Cước Hoàn Từ Trung Tâm Kiểm Định',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,

@@ -11,7 +11,7 @@ String policyTypeDisplayLabel(String policyType) {
     case 'PRIVACY_POLICY':
       return 'Chính sách bảo mật';
     default:
-      return policyType;
+      return 'Chính sách hệ thống';
   }
 }
 
@@ -30,7 +30,7 @@ String policyAudienceDisplayLabel(String audience) {
     case 'STAFF':
       return 'Nhân viên';
     default:
-      return audience;
+      return 'Người dùng hệ thống';
   }
 }
 
@@ -47,7 +47,7 @@ String policyStatusDisplayLabel(String status) {
     case 'DRAFT':
       return 'Bản nháp';
     default:
-      return status;
+      return 'Đang cập nhật';
   }
 }
 

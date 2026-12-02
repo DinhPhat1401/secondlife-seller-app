@@ -223,8 +223,15 @@ String formatEscrowStatusLabel(String? raw) {
     case 'PENDING':
     case 'AWAITING_PAYMENT':
       return 'Chờ thanh toán ký quỹ';
+    case 'FORFEITED':
+      return 'Đã khấu trừ tiền cọc';
+    case 'CANCELLED':
+    case 'CANCELED':
+      return 'Đã hủy ký quỹ';
+    case 'DISPUTED':
+      return 'Đang tranh chấp ký quỹ';
     default:
-      return (raw ?? '').trim().isEmpty ? 'Đang cập nhật' : raw!.trim();
+      return 'Đang cập nhật';
   }
 }
 
@@ -479,9 +486,9 @@ class ShipmentTrackingModel {
   String get legLabel {
     switch (leg?.toUpperCase()) {
       case 'SELLER_TO_CENTER':
-        return 'Chặng 1: Người bán → Lab Hub';
+        return 'Chặng 1: Người bán → Trung tâm kiểm định';
       case 'CENTER_TO_BUYER':
-        return 'Chặng 2: Lab Hub → Người mua';
+        return 'Chặng 2: Trung tâm kiểm định → Người mua';
       case 'CENTER_TO_SELLER':
         return 'Chặng 2: Hoàn trả → Người bán';
       case 'BUYER_TO_SELLER':
@@ -515,6 +522,21 @@ class ShipmentTrackingModel {
     final s = status.toUpperCase();
     final ps = (providerStatus ?? '').toUpperCase();
     return s == 'DELIVERED' || s == 'COMPLETED' || ps == 'COMPLETED';
+  }
+
+  /// Returns a status label when Lalamove has recorded Proof of Delivery
+  /// (`SIGNED` / `DELIVERED`) but the shipment itself has not yet been
+  /// finalized as `DELIVERED`/`COMPLETED`.
+  String? get pendingDeliveryProofLabel {
+    if (isDelivered || isCancelledOrInterrupted) return null;
+    switch (proofOfDeliveryStatus?.trim().toUpperCase()) {
+      case 'SIGNED':
+        return 'Đã ký nhận · Chờ Lalamove chốt vận đơn';
+      case 'DELIVERED':
+        return 'Đã có bằng chứng giao · Chờ Lalamove chốt vận đơn';
+      default:
+        return null;
+    }
   }
 
   bool get isTerminal => isDelivered || isCancelledOrInterrupted;
