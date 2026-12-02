@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/profile_models.dart';
 import '../profile_providers.dart';
@@ -24,14 +26,22 @@ class EditProfileSheet extends ConsumerStatefulWidget {
 
 class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
   final _formKey = GlobalKey<FormState>();
+  final _picker = ImagePicker();
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
+  File? _pickedAvatarFile;
+  bool _uploadingAvatar = false;
+  String? _avatarUrl;
+  String? _localError;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.profile.fullName);
     _phoneController = TextEditingController(text: widget.profile.phone);
+    _avatarUrl = widget.profile.avatarUrl.isNotEmpty
+        ? widget.profile.avatarUrl
+        : null;
   }
 
   @override
@@ -39,6 +49,36 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
     _nameController.dispose();
     _phoneController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickAndUploadAvatar() async {
+    if (_uploadingAvatar) return;
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: 1024,
+    );
+    if (picked == null || !mounted) return;
+    final file = File(picked.path);
+    setState(() {
+      _pickedAvatarFile = file;
+      _uploadingAvatar = true;
+      _localError = null;
+    });
+    try {
+      final url = await ref.read(profileRepositoryProvider).uploadAvatar(file);
+      if (!mounted) return;
+      setState(() {
+        _avatarUrl = url;
+        _uploadingAvatar = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _uploadingAvatar = false;
+        _localError = 'Tải ảnh đại diện thất bại. Vui lòng thử lại.';
+      });
+    }
   }
 
   @override
@@ -76,7 +116,78 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              Center(
+                child: Column(
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(44),
+                      onTap: _uploadingAvatar ? null : _pickAndUploadAvatar,
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(42),
+                            child: Container(
+                              width: 84,
+                              height: 84,
+                              color: AppColors.primaryLight,
+                              child: _pickedAvatarFile != null
+                                  ? Image.file(
+                                      _pickedAvatarFile!,
+                                      fit: BoxFit.cover,
+                                    )
+                                  : (_avatarUrl != null && _avatarUrl!.isNotEmpty)
+                                      ? Image.network(
+                                          _avatarUrl!,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) =>
+                                              _avatarFallback(),
+                                        )
+                                      : _avatarFallback(),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: const BoxDecoration(
+                                color: AppColors.primary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: _uploadingAvatar
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.camera_alt,
+                                      color: Colors.white,
+                                      size: 14,
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: _uploadingAvatar ? null : _pickAndUploadAvatar,
+                      child: Text(
+                        _uploadingAvatar
+                            ? 'Đang tải ảnh lên...'
+                            : 'Đổi ảnh đại diện',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
               // Email (Read only)
               TextFormField(
                 initialValue: widget.profile.email,
@@ -122,6 +233,13 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
                   return null;
                 },
               ),
+              if (_localError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _localError!,
+                  style: const TextStyle(color: AppColors.error, fontSize: 12),
+                ),
+              ],
               const SizedBox(height: 20),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -130,19 +248,29 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                onPressed: state.isSaving
+                onPressed: (state.isSaving || _uploadingAvatar)
                     ? null
                     : () async {
                         if (_formKey.currentState?.validate() != true) return;
+                        setState(() => _localError = null);
                         final req = UpdateProfileRequestModel(
                           fullName: _nameController.text.trim(),
                           phone: _phoneController.text.trim(),
+                          avatarUrl: _avatarUrl,
                         );
                         final ok = await ref
                             .read(profileNotifierProvider.notifier)
                             .updateProfile(req);
-                        if (mounted && ok) {
-                          Navigator.pop(context, true);
+                        if (context.mounted) {
+                          if (ok) {
+                            Navigator.pop(context, true);
+                          } else {
+                            setState(() {
+                              _localError =
+                                  ref.read(profileNotifierProvider).errorMessage ??
+                                      'Cập nhật hồ sơ thất bại.';
+                            });
+                          }
                         }
                       },
                 child: state.isSaving
@@ -158,6 +286,21 @@ class _EditProfileSheetState extends ConsumerState<EditProfileSheet> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _avatarFallback() {
+    return Center(
+      child: Text(
+        widget.profile.fullName.isNotEmpty
+            ? widget.profile.fullName[0].toUpperCase()
+            : 'S',
+        style: const TextStyle(
+          fontSize: 30,
+          fontWeight: FontWeight.bold,
+          color: AppColors.primary,
         ),
       ),
     );

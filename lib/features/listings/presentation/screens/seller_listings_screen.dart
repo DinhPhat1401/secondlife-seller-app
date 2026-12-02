@@ -11,7 +11,9 @@ import '../seller_listings_providers.dart';
 import '../widgets/pre_listing_inspection_sheet.dart';
 
 class SellerListingsScreen extends ConsumerStatefulWidget {
-  const SellerListingsScreen({super.key});
+  final String? focusedPostId;
+
+  const SellerListingsScreen({super.key, this.focusedPostId});
 
   @override
   ConsumerState<SellerListingsScreen> createState() =>
@@ -22,7 +24,9 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   String? _publishingPostId;
+  String? _handledFocusedPostId;
 
   final List<({String label, String code})> _statusTabs = const [
     (label: 'Tất cả', code: 'ALL'),
@@ -62,6 +66,7 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
   void dispose() {
     _tabController.dispose();
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -331,39 +336,41 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
             'Chọn Lại Loại Thiết Bị',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Chọn loại thiết bị chính xác cho bài đăng của bạn:',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('reclassify-$selectedItemId'),
-                initialValue: selectedItemId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Loại thiết bị mới *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Chọn loại thiết bị chính xác cho bài đăng của bạn:',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
-                items: items
-                    .map(
-                      (it) => DropdownMenuItem<String>(
-                        value: it.id,
-                        child: Text(
-                          it.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('reclassify-$selectedItemId'),
+                  initialValue: selectedItemId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Loại thiết bị mới *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: items
+                      .map(
+                        (it) => DropdownMenuItem<String>(
+                          value: it.id,
+                          child: Text(
+                            it.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) => setDialogState(() => selectedItemId = val),
-              ),
-            ],
+                      )
+                      .toList(),
+                  onChanged: (val) => setDialogState(() => selectedItemId = val),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -410,7 +417,52 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
       locale: 'vi_VN',
       symbol: 'đ',
     );
-    final filteredList = listingsState.filteredListings;
+    final targetTabIdx = _statusTabs.indexWhere(
+      (t) => t.code == listingsState.selectedStatus,
+    );
+    if (targetTabIdx >= 0 &&
+        _tabController.index != targetTabIdx &&
+        !_tabController.indexIsChanging) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tabController.index != targetTabIdx) {
+          _tabController.animateTo(targetTabIdx);
+        }
+      });
+    }
+
+    final focusedId = widget.focusedPostId?.trim();
+    if (focusedId != null &&
+        focusedId.isNotEmpty &&
+        _handledFocusedPostId != focusedId &&
+        !listingsState.isLoading &&
+        listingsState.listings.isNotEmpty) {
+      final hasMatch = listingsState.listings.any((p) => p.id == focusedId);
+      if (hasMatch) {
+        _handledFocusedPostId = focusedId;
+        if (listingsState.selectedStatus != 'ALL') {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              ref
+                  .read(sellerListingsNotifierProvider.notifier)
+                  .filterByStatus('ALL');
+              _tabController.animateTo(0);
+            }
+          });
+        }
+      }
+    }
+
+    var filteredList = listingsState.filteredListings;
+    if (focusedId != null && focusedId.isNotEmpty) {
+      final idx = filteredList.indexWhere((item) => item.id == focusedId);
+      if (idx > 0) {
+        filteredList = [
+          filteredList[idx],
+          ...filteredList.sublist(0, idx),
+          ...filteredList.sublist(idx + 1),
+        ];
+      }
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -566,12 +618,21 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
             : filteredList.isEmpty
             ? _buildEmptyState()
             : ListView.separated(
+                controller: _scrollController,
                 padding: const EdgeInsets.all(16),
                 itemCount: filteredList.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
                   final item = filteredList[index];
-                  return _buildListingCard(item, currencyFormatter);
+                  final isFocused =
+                      focusedId != null &&
+                      focusedId.isNotEmpty &&
+                      item.id == focusedId;
+                  return _buildListingCard(
+                    item,
+                    currencyFormatter,
+                    isFocused: isFocused,
+                  );
                 },
               ),
       ),
@@ -684,16 +745,22 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
 
   Widget _buildListingCard(
     SellerListingItemModel item,
-    NumberFormat currencyFormatter,
-  ) {
+    NumberFormat currencyFormatter, {
+    bool isFocused = false,
+  }) {
     final statusColor = _getStatusColor(item.status);
     final statusBgColor = _getStatusBgColor(item.status);
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isFocused
+            ? AppColors.primaryLight.withValues(alpha: 0.12)
+            : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: isFocused ? AppColors.primary : AppColors.border,
+          width: isFocused ? 1.8 : 1.0,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),

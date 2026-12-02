@@ -16,7 +16,12 @@ import 'dashboard_tab.dart';
 
 class MainShellScreen extends ConsumerStatefulWidget {
   final int initialTab;
-  const MainShellScreen({super.key, this.initialTab = 0});
+  final String? focusedPostId;
+  const MainShellScreen({
+    super.key,
+    this.initialTab = 0,
+    this.focusedPostId,
+  });
 
   @override
   ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
@@ -91,9 +96,16 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
     }
   }
 
-  final List<Widget> _tabs = [
-    const DashboardTab(),
-    const SellerListingsScreen(),
+  void _selectTab(int index, {String? listingStatus}) {
+    if (!mounted) return;
+    setState(() {
+      _currentIndex = index.clamp(0, 3);
+    });
+  }
+
+  List<Widget> _buildTabs() => [
+    DashboardTab(onSelectTab: _selectTab),
+    SellerListingsScreen(focusedPostId: widget.focusedPostId),
     const SellerOrdersScreen(),
     const SellerProfileScreen(),
   ];
@@ -133,7 +145,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
       });
     }
     return ResponsiveNavigationScaffold(
-      body: IndexedStack(index: _currentIndex, children: _tabs),
+      body: IndexedStack(index: _currentIndex, children: _buildTabs()),
       floatingActionButton: FloatingActionButton(
         onPressed: () {
           ref.read(createListingNotifierProvider.notifier).reset();

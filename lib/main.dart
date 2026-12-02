@@ -2,11 +2,18 @@ import 'package:dio/dio.dart';
 import 'core/network/error_handler.dart';
 import 'package:secondlife_realtime/secondlife_realtime.dart';
 import 'features/auth/presentation/auth_providers.dart';
+import 'features/credits/presentation/credit_providers.dart';
+import 'features/negotiations/presentation/negotiation_providers.dart';
+import 'features/onboarding/presentation/onboarding_providers.dart';
 import 'features/orders/presentation/order_providers.dart';
+import 'features/reports/presentation/report_providers.dart';
+import 'features/reputation/presentation/reputation_providers.dart';
 import 'features/wallet/presentation/wallet_providers.dart';
 import 'features/chat/presentation/chat_providers.dart';
 import 'features/notifications/presentation/notification_providers.dart';
 import 'features/listings/presentation/seller_listings_providers.dart';
+import 'features/shipments/data/shipment_repository.dart';
+import 'features/shipments/presentation/return_shipping_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config/app_config.dart';
@@ -58,19 +65,30 @@ class SecondLifeSellerApp extends ConsumerWidget {
       readToken: ref.read(secureStorageProvider).getAccessToken,
       refresh: (changes) async {
         if (!ref.read(authNotifierProvider).isAuthenticated) return;
+        final normalized = changes.map((c) => c.toUpperCase()).toSet();
         bool needs(String kind) =>
-            changes.contains('RESUME') || changes.contains(kind);
+            normalized.contains('RESUME') || normalized.contains(kind);
         final jobs = <Future<void>>[];
+
         if (needs('NOTIFICATIONS') &&
-            container.exists(notificationNotifierProvider))
+            container.exists(notificationNotifierProvider)) {
           jobs.add(ref.read(notificationNotifierProvider.notifier).loadData());
+        }
         if ((needs('WALLET') || needs('WITHDRAWAL')) &&
-            container.exists(sellerWalletNotifierProvider))
+            container.exists(sellerWalletNotifierProvider)) {
           jobs.add(
             ref.read(sellerWalletNotifierProvider.notifier).loadWalletData(),
           );
+        }
+        if ((needs('CREDIT') || needs('WALLET')) &&
+            container.exists(creditNotifierProvider)) {
+          jobs.add(ref.read(creditNotifierProvider.notifier).loadInitialData());
+        }
         if (needs('ORDER') || needs('INSPECTION') || needs('SHIPMENT')) {
-          if (container.exists(orderListNotifierProvider))
+          ref.invalidate(shipmentTrackingBundleProvider);
+          ref.invalidate(sellerInspectionOrderProvider);
+          ref.invalidate(sellerInspectionReturnFeeProvider);
+          if (container.exists(orderListNotifierProvider)) {
             jobs.add(
               ref
                   .read(orderListNotifierProvider.notifier)
@@ -78,24 +96,57 @@ class SecondLifeSellerApp extends ConsumerWidget {
                     status: ref.read(orderListNotifierProvider).selectedStatus,
                   ),
             );
+          }
+        }
+        if ((needs('RETURN_SHIPPING_FEE') || needs('ORDER')) &&
+            container.exists(returnShippingDebtProvider)) {
+          jobs.add(ref.read(returnShippingDebtProvider.notifier).refresh());
+        }
+        if (needs('NEGOTIATION') &&
+            container.exists(sellerNegotiationsNotifierProvider)) {
+          jobs.add(
+            ref
+                .read(sellerNegotiationsNotifierProvider.notifier)
+                .fetchNegotiations(),
+          );
+        }
+        if (needs('REPORT') || needs('DISPUTE')) {
+          ref.invalidate(sellerUserReportsProvider);
+          ref.invalidate(sellerDisputeDetailProvider);
+        }
+        if (needs('REPUTATION') &&
+            container.exists(reputationNotifierProvider)) {
+          jobs.add(ref.read(reputationNotifierProvider.notifier).refresh());
+        }
+        if (needs('EKYC') || needs('SELLER_VERIFICATION')) {
+          if (container.exists(onboardingNotifierProvider)) {
+            jobs.add(ref.read(onboardingNotifierProvider.notifier).loadState());
+          }
+          if (normalized.contains('EKYC') ||
+              normalized.contains('SELLER_VERIFICATION')) {
+            jobs.add(ref.read(authNotifierProvider.notifier).checkAuth());
+          }
         }
         if (needs('LISTING')) {
-          if (container.exists(sellerListingsNotifierProvider))
+          if (container.exists(sellerListingsNotifierProvider)) {
             jobs.add(
               ref.read(sellerListingsNotifierProvider.notifier).loadListings(),
             );
+          }
         }
         if (needs('CHAT')) {
-          if (container.exists(chatRoomsNotifierProvider))
+          if (container.exists(chatRoomsNotifierProvider)) {
             jobs.add(ref.read(chatRoomsNotifierProvider.notifier).fetchRooms());
+          }
           if (container.exists(chatMessagesNotifierProvider)) {
             final room = ref.read(chatMessagesNotifierProvider).currentRoomId;
-            if (room != null)
+            if (room != null) {
               jobs.add(
                 ref
                     .read(chatMessagesNotifierProvider.notifier)
                     .fetchMessages(room),
               );
+            }
           }
         }
         await Future.wait(jobs);

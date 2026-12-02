@@ -17,6 +17,7 @@ import '../../features/listings/presentation/screens/edit_listing_draft_screen.d
 import '../../features/onboarding/presentation/screens/address_map_picker_screen.dart';
 import '../../features/onboarding/presentation/screens/seller_onboarding_wizard_screen.dart';
 import '../../features/orders/presentation/screens/seller_orders_screen.dart';
+import '../../features/shipments/domain/shipment_models.dart';
 import '../../features/shipments/presentation/screens/shipment_tracking_screen.dart';
 import '../../features/negotiations/presentation/screens/seller_negotiations_screen.dart';
 import '../../features/chat/domain/chat_models.dart';
@@ -212,11 +213,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/seller/posts/:postId',
-        builder: (context, state) => const MainShellScreen(initialTab: 1),
+        builder: (context, state) => MainShellScreen(
+          initialTab: 1,
+          focusedPostId: state.pathParameters['postId'],
+        ),
       ),
       GoRoute(
         path: '/posts/:postId',
-        builder: (context, state) => const MainShellScreen(initialTab: 1),
+        builder: (context, state) => MainShellScreen(
+          initialTab: 1,
+          focusedPostId: state.pathParameters['postId'],
+        ),
       ),
       GoRoute(
         path: '/seller-onboarding',
@@ -268,11 +275,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/seller/orders/:orderId',
-        builder: (context, state) => const SellerOrdersScreen(initialMode: 0),
+        builder: (context, state) => SellerOrdersScreen(
+          initialMode: 0,
+          focusedOrderId: state.pathParameters['orderId'],
+        ),
       ),
       GoRoute(
         path: '/orders/:orderId',
-        builder: (context, state) => const SellerOrdersScreen(initialMode: 0),
+        builder: (context, state) => SellerOrdersScreen(
+          initialMode: 0,
+          focusedOrderId: state.pathParameters['orderId'],
+        ),
       ),
       GoRoute(
         path: '/orders',
@@ -286,7 +299,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/shipments/:id/tracking',
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? '';
-          return ShipmentTrackingScreen(shipmentId: id);
+          final extra = state.extra is ShipmentTrackingModel
+              ? state.extra as ShipmentTrackingModel
+              : null;
+          return ShipmentTrackingScreen(
+            shipmentId: id,
+            initialShipment: extra,
+          );
         },
       ),
       GoRoute(
@@ -344,8 +363,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SellerDisputesScreen(),
       ),
       GoRoute(
+        path: '/disputes/:reportId',
+        builder: (context, state) => SellerDisputesScreen(
+          initialReportId: state.pathParameters['reportId'],
+        ),
+      ),
+      GoRoute(
         path: '/seller/disputes',
         builder: (context, state) => const SellerDisputesScreen(),
+      ),
+      GoRoute(
+        path: '/seller/disputes/:reportId',
+        builder: (context, state) => SellerDisputesScreen(
+          initialReportId: state.pathParameters['reportId'],
+        ),
       ),
       GoRoute(
         path: '/reports',
@@ -353,7 +384,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/reports/:reportId',
-        builder: (context, state) => const SellerDisputesScreen(),
+        builder: (context, state) => SellerDisputesScreen(
+          initialReportId: state.pathParameters['reportId'],
+        ),
       ),
       GoRoute(
         path: '/return-shipping-debt',

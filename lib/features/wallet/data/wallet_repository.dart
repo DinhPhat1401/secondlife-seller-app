@@ -25,13 +25,37 @@ class WalletRepository {
   Future<List<WalletTransactionModel>> getTransactions({
     int page = 0,
     int size = 20,
+    String? type,
   }) async {
+    final result = await getTransactionsPage(
+      page: page,
+      size: size,
+      type: type,
+    );
+    return result.items;
+  }
+
+  Future<({List<WalletTransactionModel> items, bool hasMore})>
+  getTransactionsPage({
+    int page = 0,
+    int size = 20,
+    String? type,
+  }) async {
+    final queryParams = <String, dynamic>{
+      'page': page,
+      'size': size,
+      'sort': 'createdAt,desc',
+    };
+    if (type != null && type.trim().isNotEmpty && type != 'ALL') {
+      queryParams['type'] = type.trim().toUpperCase();
+    }
     final response = await client.get<Map<String, dynamic>>(
       ApiEndpoints.walletTransactions,
-      queryParameters: {'page': page, 'size': size, 'sort': 'createdAt,desc'},
+      queryParameters: queryParams,
     );
     final data = response.data;
     List<dynamic> list = [];
+    bool hasMore = false;
     if (data != null) {
       if (data['content'] is List) {
         list = data['content'] as List;
@@ -39,6 +63,13 @@ class WalletRepository {
         list = data['data'] as List;
       } else if (data['items'] is List) {
         list = data['items'] as List;
+      }
+      if (data['last'] is bool) {
+        hasMore = data['last'] == false;
+      } else if (data['totalPages'] is num) {
+        hasMore = (page + 1) < (data['totalPages'] as num).toInt();
+      } else {
+        hasMore = list.length >= size;
       }
     }
     final items = list
@@ -48,7 +79,7 @@ class WalletRepository {
         )
         .toList();
     items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return items;
+    return (items: items, hasMore: hasMore);
   }
 
   Future<List<WalletWithdrawalModel>> getWithdrawals({

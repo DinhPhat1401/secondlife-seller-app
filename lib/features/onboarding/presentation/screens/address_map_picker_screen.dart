@@ -237,17 +237,22 @@ class _AddressMapPickerScreenState extends ConsumerState<AddressMapPickerScreen>
                     children: [
                       const Icon(Icons.location_on, color: AppColors.primary, size: 22),
                       const SizedBox(width: 8),
-                      const Text(
-                        'Địa chỉ nhận kiện hàng Lalamove',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                      const Expanded(
+                        child: Text(
+                          'Địa chỉ nhận kiện hàng Lalamove',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
                       ),
-                      const Spacer(),
-                      if (_isLookingUp)
+                      if (_isLookingUp) ...[
+                        const SizedBox(width: 8),
                         const SizedBox(
                           width: 14,
                           height: 14,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 8),

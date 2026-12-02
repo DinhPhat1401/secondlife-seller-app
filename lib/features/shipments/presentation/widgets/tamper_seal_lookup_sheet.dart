@@ -110,15 +110,21 @@ class _TamperSealLookupSheetState extends State<TamperSealLookupSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
-                  children: [
-                    Icon(Icons.verified_outlined, color: Color(0xFF059669), size: 22),
-                    SizedBox(width: 8),
-                    Text(
-                      'Tra Cứu Tem Niêm Phong',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                    ),
-                  ],
+                const Expanded(
+                  child: Row(
+                    children: [
+                      Icon(Icons.verified_outlined, color: Color(0xFF059669), size: 22),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Tra Cứu Tem Niêm Phong',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close, color: AppColors.textSecondary),

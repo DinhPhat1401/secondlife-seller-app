@@ -12,6 +12,25 @@ final shipmentRepositoryProvider = Provider<ShipmentRepository>((ref) {
   return ShipmentRepository(client: client);
 });
 
+final shipmentTrackingBundleProvider = FutureProvider.autoDispose
+    .family<ShipmentTrackingBundle, String>((ref, shipmentId) async {
+      final repo = ref.watch(shipmentRepositoryProvider);
+      final tracking = await repo.getTracking(shipmentId);
+      List<ShipmentTimelineEvent> events = tracking.timeline;
+      if (events.isEmpty) {
+        try {
+          events = await repo.getShipmentEvents(shipmentId);
+        } catch (_) {}
+      }
+      return ShipmentTrackingBundle(
+        tracking: tracking,
+        events: deduplicateShipmentEvents(events),
+        groupedEvents: groupShipmentEvents(events),
+        rawEventCount: events.length,
+        fetchedAt: DateTime.now(),
+      );
+    });
+
 class ShipmentRepository {
   final ApiClient client;
 
@@ -74,6 +93,18 @@ class ShipmentRepository {
     );
     if (response.data == null) {
       throw AppException(message: 'Đồng bộ hành trình vận chuyển thất bại');
+    }
+    final payload = response.data!['data'] ?? response.data!;
+    return ShipmentTrackingModel.fromJson(payload as Map<String, dynamic>);
+  }
+
+  /// POST /api/v1/shipments/{shipmentId}/cancel (Seller can cancel Lalamove before pickup)
+  Future<ShipmentTrackingModel> cancelShipment(String shipmentId) async {
+    final response = await client.post<Map<String, dynamic>>(
+      ApiEndpoints.shipmentCancel(shipmentId),
+    );
+    if (response.data == null) {
+      throw AppException(message: 'Hủy vận đơn thất bại');
     }
     final payload = response.data!['data'] ?? response.data!;
     return ShipmentTrackingModel.fromJson(payload as Map<String, dynamic>);

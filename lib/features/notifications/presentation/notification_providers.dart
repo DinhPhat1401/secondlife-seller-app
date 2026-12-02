@@ -134,6 +134,16 @@ class NotificationNotifier extends Notifier<NotificationState> {
       state = state.copyWith(notifications: updated);
     } catch (_) {}
   }
+
+  Future<bool> clearAll() async {
+    try {
+      await _repository.clearAll();
+      state = state.copyWith(notifications: const [], unreadCount: 0);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 final notificationNotifierProvider =

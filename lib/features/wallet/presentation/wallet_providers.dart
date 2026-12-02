@@ -15,6 +15,10 @@ class SellerWalletState {
   final List<SavedBankAccountModel> savedBankAccounts;
   final List<BankAccountHistoryModel> bankAccountHistory;
   final String? defaultBankAccountId;
+  final String selectedTxType;
+  final int txPage;
+  final bool hasMoreTransactions;
+  final bool isLoadingMoreTx;
   final bool isLoading;
   final bool isSubmittingWithdrawal;
   final String? errorMessage;
@@ -27,6 +31,10 @@ class SellerWalletState {
     this.savedBankAccounts = const [],
     this.bankAccountHistory = const [],
     this.defaultBankAccountId,
+    this.selectedTxType = 'ALL',
+    this.txPage = 0,
+    this.hasMoreTransactions = false,
+    this.isLoadingMoreTx = false,
     this.isLoading = false,
     this.isSubmittingWithdrawal = false,
     this.errorMessage,
@@ -53,6 +61,10 @@ class SellerWalletState {
     List<SavedBankAccountModel>? savedBankAccounts,
     List<BankAccountHistoryModel>? bankAccountHistory,
     String? defaultBankAccountId,
+    String? selectedTxType,
+    int? txPage,
+    bool? hasMoreTransactions,
+    bool? isLoadingMoreTx,
     bool? isLoading,
     bool? isSubmittingWithdrawal,
     String? errorMessage,
@@ -65,6 +77,10 @@ class SellerWalletState {
       savedBankAccounts: savedBankAccounts ?? this.savedBankAccounts,
       bankAccountHistory: bankAccountHistory ?? this.bankAccountHistory,
       defaultBankAccountId: defaultBankAccountId ?? this.defaultBankAccountId,
+      selectedTxType: selectedTxType ?? this.selectedTxType,
+      txPage: txPage ?? this.txPage,
+      hasMoreTransactions: hasMoreTransactions ?? this.hasMoreTransactions,
+      isLoadingMoreTx: isLoadingMoreTx ?? this.isLoadingMoreTx,
       isLoading: isLoading ?? this.isLoading,
       isSubmittingWithdrawal:
           isSubmittingWithdrawal ?? this.isSubmittingWithdrawal,
@@ -92,10 +108,15 @@ class SellerWalletNotifier extends Notifier<SellerWalletState> {
 
   Future<void> loadWalletData() async {
     final generation = ++_readGeneration;
+    final activeType = state.selectedTxType;
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final wallet = await _repository.getMyWallet();
-      final txs = await _repository.getTransactions();
+      final txPageResult = await _repository.getTransactionsPage(
+        page: 0,
+        size: 20,
+        type: activeType == 'ALL' ? null : activeType,
+      );
       final wds = await _repository.getWithdrawals();
       List<SavedBankAccountModel> banks = state.savedBankAccounts;
       List<BankAccountHistoryModel> hist = state.bankAccountHistory;
@@ -113,7 +134,10 @@ class SellerWalletNotifier extends Notifier<SellerWalletState> {
       if (!ref.mounted || generation != _readGeneration) return;
       state = state.copyWith(
         wallet: wallet,
-        transactions: txs,
+        transactions: txPageResult.items,
+        txPage: 0,
+        hasMoreTransactions: txPageResult.hasMore,
+        isLoadingMoreTx: false,
         withdrawals: wds,
         savedBankAccounts: banks,
         bankAccountHistory: hist,
@@ -126,6 +150,67 @@ class SellerWalletNotifier extends Notifier<SellerWalletState> {
         isLoading: false,
         errorMessage: 'Không thể tải dữ liệu ví. Vui lòng thử lại.',
       );
+    }
+  }
+
+  Future<void> filterTransactionsByType(String type) async {
+    final normalized = type.trim().isEmpty ? 'ALL' : type.trim().toUpperCase();
+    final generation = ++_readGeneration;
+    state = state.copyWith(
+      selectedTxType: normalized,
+      txPage: 0,
+      hasMoreTransactions: false,
+      isLoading: true,
+      errorMessage: null,
+    );
+    try {
+      final result = await _repository.getTransactionsPage(
+        page: 0,
+        size: 20,
+        type: normalized == 'ALL' ? null : normalized,
+      );
+      if (!ref.mounted || generation != _readGeneration) return;
+      state = state.copyWith(
+        transactions: result.items,
+        txPage: 0,
+        hasMoreTransactions: result.hasMore,
+        isLoading: false,
+      );
+    } catch (_) {
+      if (!ref.mounted || generation != _readGeneration) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Không thể lọc lịch sử giao dịch.',
+      );
+    }
+  }
+
+  Future<void> loadMoreTransactions() async {
+    if (state.isLoadingMoreTx || !state.hasMoreTransactions) return;
+    final nextPage = state.txPage + 1;
+    final activeType = state.selectedTxType;
+    state = state.copyWith(isLoadingMoreTx: true, errorMessage: null);
+    try {
+      final result = await _repository.getTransactionsPage(
+        page: nextPage,
+        size: 20,
+        type: activeType == 'ALL' ? null : activeType,
+      );
+      if (!ref.mounted || state.selectedTxType != activeType) return;
+      final existingIds = state.transactions.map((t) => t.id).toSet();
+      final merged = [
+        ...state.transactions,
+        ...result.items.where((t) => !existingIds.contains(t.id)),
+      ];
+      state = state.copyWith(
+        transactions: merged,
+        txPage: nextPage,
+        hasMoreTransactions: result.hasMore,
+        isLoadingMoreTx: false,
+      );
+    } catch (_) {
+      if (!ref.mounted) return;
+      state = state.copyWith(isLoadingMoreTx: false);
     }
   }
 

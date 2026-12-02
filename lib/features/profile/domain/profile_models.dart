@@ -136,6 +136,23 @@ class SellerPickupAddressModel {
   }
 }
 
+class PickupAddressStatusModel {
+  final bool updatable;
+  final String? reason;
+
+  const PickupAddressStatusModel({
+    this.updatable = true,
+    this.reason,
+  });
+
+  factory PickupAddressStatusModel.fromJson(Map<String, dynamic> json) {
+    return PickupAddressStatusModel(
+      updatable: json['updatable'] != false,
+      reason: json['reason']?.toString(),
+    );
+  }
+}
+
 class UpdateProfileRequestModel {
   final String fullName;
   final String phone;

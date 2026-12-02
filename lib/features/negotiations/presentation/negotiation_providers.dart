@@ -118,4 +118,75 @@ class SellerNegotiationsNotifier extends Notifier<NegotiationsState> {
       return false;
     }
   }
+
+  Future<bool> createSellerCounterOffer({
+    required String postId,
+    required String buyerId,
+    required double offeredPrice,
+  }) async {
+    state = state.copyWith(
+      actionErrorMessage: null,
+      errorMessage: state.errorMessage,
+    );
+    try {
+      final created = await _repository.createSellerCounterOffer(
+        postId: postId,
+        buyerId: buyerId,
+        offeredPrice: offeredPrice,
+      );
+      final existingIndex =
+          state.negotiations.indexWhere((item) => item.id == created.id);
+      final updatedList = List<NegotiationModel>.from(state.negotiations);
+      if (existingIndex >= 0) {
+        updatedList[existingIndex] = created;
+      } else {
+        updatedList.insert(0, created);
+      }
+      state = state.copyWith(
+        negotiations: updatedList,
+        actionErrorMessage: null,
+        errorMessage: state.errorMessage,
+      );
+      return true;
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      state = state.copyWith(
+        actionErrorMessage: msg,
+        errorMessage: state.errorMessage,
+      );
+      return false;
+    }
+  }
+
+  Future<bool> cancelNegotiation(String id) async {
+    if (state.mutatingIds.contains(id)) return false;
+    state = state.copyWith(
+      mutatingIds: {...state.mutatingIds, id},
+      actionErrorMessage: null,
+      errorMessage: state.errorMessage,
+    );
+    try {
+      final updated = await _repository.cancelNegotiation(id);
+      final updatedList = state.negotiations
+          .map((item) => item.id == id ? updated : item)
+          .toList();
+      final nextMutating = Set<String>.from(state.mutatingIds)..remove(id);
+      state = state.copyWith(
+        negotiations: updatedList,
+        mutatingIds: nextMutating,
+        actionErrorMessage: null,
+        errorMessage: state.errorMessage,
+      );
+      return true;
+    } catch (e) {
+      final nextMutating = Set<String>.from(state.mutatingIds)..remove(id);
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      state = state.copyWith(
+        mutatingIds: nextMutating,
+        actionErrorMessage: msg,
+        errorMessage: state.errorMessage,
+      );
+      return false;
+    }
+  }
 }

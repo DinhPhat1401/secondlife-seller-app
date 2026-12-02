@@ -69,6 +69,19 @@ class ProfileRepository {
     );
   }
 
+  Future<PickupAddressStatusModel> getPickupAddressStatus() async {
+    final response = await client.get<Map<String, dynamic>>(
+      ApiEndpoints.shippingPickupAddressStatus,
+    );
+    final data = response.data;
+    if (data == null) return const PickupAddressStatusModel();
+    final payload = data['data'] ?? data;
+    if (payload is! Map<String, dynamic>) {
+      return const PickupAddressStatusModel();
+    }
+    return PickupAddressStatusModel.fromJson(payload);
+  }
+
   Future<bool> changePassword({
     required String currentPassword,
     required String newPassword,

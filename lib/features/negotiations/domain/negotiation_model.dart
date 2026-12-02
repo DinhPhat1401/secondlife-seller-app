@@ -11,6 +11,7 @@ class NegotiationModel {
   final String? createdAt;
   final String? expiredAt;
   final String? productImageUrl;
+  final String proposedByRole;
 
   const NegotiationModel({
     required this.id,
@@ -25,6 +26,7 @@ class NegotiationModel {
     this.createdAt,
     this.expiredAt,
     this.productImageUrl,
+    this.proposedByRole = 'BUYER',
   });
 
   bool get isPending => status.toUpperCase() == 'PENDING';
@@ -33,6 +35,13 @@ class NegotiationModel {
   bool get isCancelled => status.toUpperCase() == 'CANCELLED';
   bool get isCompleted => status.toUpperCase() == 'COMPLETED';
   bool get isExpired => status.toUpperCase() == 'EXPIRED';
+
+  DateTime? get expiredAtLocal =>
+      expiredAt != null ? DateTime.tryParse(expiredAt!)?.toLocal() : null;
+
+  bool get isEffectivelyExpired =>
+      isExpired ||
+      (expiredAtLocal != null && DateTime.now().isAfter(expiredAtLocal!));
 
   double? get discountPercentage {
     if (originalPrice != null && originalPrice! > 0) {
@@ -51,6 +60,7 @@ class NegotiationModel {
   }
 
   factory NegotiationModel.fromJson(Map<String, dynamic> json) {
+    final rawRole = json['proposedByRole']?.toString().trim();
     return NegotiationModel(
       id: json['id']?.toString() ?? '',
       postId: json['postId']?.toString() ?? '',
@@ -65,8 +75,10 @@ class NegotiationModel {
       originalPrice: _parseNullableDouble(json['originalPrice'] ?? json['postPrice']),
       status: json['status']?.toString().toUpperCase() ?? 'PENDING',
       createdAt: json['createdAt']?.toString(),
-      expiredAt: json['expiredAt']?.toString(),
+      expiredAt: (json['expiredAt'] ?? json['expiresAt'])?.toString(),
       productImageUrl: json['productImageUrl']?.toString() ?? json['thumbnailUrl']?.toString(),
+      proposedByRole:
+          (rawRole != null && rawRole.isNotEmpty) ? rawRole.toUpperCase() : 'BUYER',
     );
   }
 
@@ -83,6 +95,7 @@ class NegotiationModel {
     String? createdAt,
     String? expiredAt,
     String? productImageUrl,
+    String? proposedByRole,
   }) {
     return NegotiationModel(
       id: id ?? this.id,
@@ -97,6 +110,7 @@ class NegotiationModel {
       createdAt: createdAt ?? this.createdAt,
       expiredAt: expiredAt ?? this.expiredAt,
       productImageUrl: productImageUrl ?? this.productImageUrl,
+      proposedByRole: proposedByRole ?? this.proposedByRole,
     );
   }
 }

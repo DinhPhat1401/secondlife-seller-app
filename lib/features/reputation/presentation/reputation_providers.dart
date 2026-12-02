@@ -15,6 +15,9 @@ class ReputationState {
   final List<ReputationHistoryItemModel> history;
   final SellerReviewSummaryModel? reviewSummary;
   final List<SellerOrderReviewItemModel> reviews;
+  final int reviewsPage;
+  final bool hasMoreReviews;
+  final bool isLoadingMoreReviews;
 
   const ReputationState({
     this.isLoading = false,
@@ -23,6 +26,9 @@ class ReputationState {
     this.history = const [],
     this.reviewSummary,
     this.reviews = const [],
+    this.reviewsPage = 0,
+    this.hasMoreReviews = false,
+    this.isLoadingMoreReviews = false,
   });
 
   ReputationState copyWith({
@@ -32,6 +38,9 @@ class ReputationState {
     List<ReputationHistoryItemModel>? history,
     SellerReviewSummaryModel? reviewSummary,
     List<SellerOrderReviewItemModel>? reviews,
+    int? reviewsPage,
+    bool? hasMoreReviews,
+    bool? isLoadingMoreReviews,
   }) {
     return ReputationState(
       isLoading: isLoading ?? this.isLoading,
@@ -40,6 +49,9 @@ class ReputationState {
       history: history ?? this.history,
       reviewSummary: reviewSummary ?? this.reviewSummary,
       reviews: reviews ?? this.reviews,
+      reviewsPage: reviewsPage ?? this.reviewsPage,
+      hasMoreReviews: hasMoreReviews ?? this.hasMoreReviews,
+      isLoadingMoreReviews: isLoadingMoreReviews ?? this.isLoadingMoreReviews,
     );
   }
 }
@@ -81,15 +93,52 @@ class ReputationNotifier extends Notifier<ReputationState> {
         ref.read(authNotifierProvider).user?.id ?? state.reputation?.sellerId;
     if (sellerId == null || sellerId.isEmpty) return;
     try {
-      final results = await Future.wait([
-        _repository.getSellerReviewsSummary(sellerId),
-        _repository.getSellerReviews(sellerId),
-      ]);
+      final summary = await _repository.getSellerReviewsSummary(sellerId);
+      final pageResult = await _repository.getSellerReviewsPage(
+        sellerId,
+        page: 0,
+        size: 10,
+      );
+      if (!ref.mounted) return;
       state = state.copyWith(
-        reviewSummary: results[0] as SellerReviewSummaryModel,
-        reviews: results[1] as List<SellerOrderReviewItemModel>,
+        reviewSummary: summary,
+        reviews: pageResult.items,
+        reviewsPage: 0,
+        hasMoreReviews: pageResult.hasMore,
+        isLoadingMoreReviews: false,
       );
     } catch (_) {}
+  }
+
+  Future<void> loadMoreReviews() async {
+    if (state.isLoadingMoreReviews || !state.hasMoreReviews) return;
+    final sellerId =
+        ref.read(authNotifierProvider).user?.id ?? state.reputation?.sellerId;
+    if (sellerId == null || sellerId.isEmpty) return;
+    final nextPage = state.reviewsPage + 1;
+    state = state.copyWith(isLoadingMoreReviews: true);
+    try {
+      final pageResult = await _repository.getSellerReviewsPage(
+        sellerId,
+        page: nextPage,
+        size: 10,
+      );
+      if (!ref.mounted) return;
+      final existingIds = state.reviews.map((r) => r.id).toSet();
+      final merged = [
+        ...state.reviews,
+        ...pageResult.items.where((r) => !existingIds.contains(r.id)),
+      ];
+      state = state.copyWith(
+        reviews: merged,
+        reviewsPage: nextPage,
+        hasMoreReviews: pageResult.hasMore,
+        isLoadingMoreReviews: false,
+      );
+    } catch (_) {
+      if (!ref.mounted) return;
+      state = state.copyWith(isLoadingMoreReviews: false);
+    }
   }
 
   Future<void> refresh() async {

@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/presentation/auth_providers.dart';
@@ -11,6 +13,31 @@ import '../widgets/edit_profile_sheet.dart';
 
 class SellerProfileScreen extends ConsumerWidget {
   const SellerProfileScreen({super.key});
+
+  Future<void> _pickAndUploadAvatar(BuildContext context, WidgetRef ref) async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: 1024,
+    );
+    if (picked == null || !context.mounted) return;
+    final ok = await ref
+        .read(profileNotifierProvider.notifier)
+        .uploadAndSaveAvatar(File(picked.path));
+    if (!context.mounted) return;
+    final latest = ref.read(profileNotifierProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? (latest.successMessage ?? 'Đã cập nhật ảnh đại diện thành công!')
+              : (latest.errorMessage ?? 'Không thể tải ảnh đại diện lên.'),
+        ),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,7 +91,7 @@ class SellerProfileScreen extends ConsumerWidget {
                           border: Border.all(color: AppColors.border),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.02),
+                              color: Colors.black.withValues(alpha: 0.02),
                               blurRadius: 8,
                               offset: const Offset(0, 2),
                             ),
@@ -74,7 +101,9 @@ class SellerProfileScreen extends ConsumerWidget {
                           children: [
                             InkWell(
                               borderRadius: BorderRadius.circular(48),
-                              onTap: () => EditProfileSheet.show(context, profile),
+                              onTap: state.isSaving
+                                  ? null
+                                  : () => _pickAndUploadAvatar(context, ref),
                               child: Stack(
                                 children: [
                                   ClipRRect(
@@ -87,7 +116,7 @@ class SellerProfileScreen extends ConsumerWidget {
                                           ? Image.network(
                                               profile.avatarUrl,
                                               fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) => Center(
+                                              errorBuilder: (_, _, _) => Center(
                                                 child: Text(
                                                   profile.fullName.isNotEmpty ? profile.fullName[0].toUpperCase() : 'S',
                                                   style: const TextStyle(
@@ -243,18 +272,70 @@ class SellerProfileScreen extends ConsumerWidget {
                                 ],
                               ),
                             ],
+                            if (state.isPickupAddressLocked &&
+                                state.pickupLockReason != null) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.warningLight,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: AppColors.warning.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 16,
+                                      color: Color(0xFFB45309),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        state.pickupLockReason!,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF92400E),
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 14),
                             SizedBox(
                               width: double.infinity,
                               child: OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: AppColors.primary,
-                                  side: const BorderSide(color: AppColors.primary),
+                                  side: BorderSide(
+                                    color: state.isPickupAddressLocked
+                                        ? AppColors.border
+                                        : AppColors.primary,
+                                  ),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                 ),
-                                icon: const Icon(Icons.map_outlined, size: 18),
-                                label: const Text('Thay Đổi Tọa Độ Trên Bản Đồ'),
-                                onPressed: () async {
+                                icon: Icon(
+                                  state.isPickupAddressLocked
+                                      ? Icons.lock_outline_rounded
+                                      : Icons.map_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  state.isPickupAddressLocked
+                                      ? 'Địa Chỉ Kho Đang Tạm Khóa'
+                                      : 'Thay Đổi Tọa Độ Trên Bản Đồ',
+                                ),
+                                onPressed: state.isPickupAddressLocked
+                                    ? null
+                                    : () async {
                                   final result = await context.push<Map<String, dynamic>?>(
                                     '/seller-address',
                                     extra: {
@@ -427,7 +508,7 @@ class SellerProfileScreen extends ConsumerWidget {
                       // App Version Footer
                       const Center(
                         child: Text(
-                          'SecondLife Seller App • Phiên bản 1.2.0 (Build 20261014)\nNền tảng thanh lý đồ gia dụng cũ thông minh',
+                          'SecondLife Seller App • Phiên bản 1.0.0+1\nNền tảng thanh lý đồ gia dụng cũ thông minh',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 11, color: AppColors.textMuted, height: 1.4),
                         ),
@@ -461,7 +542,7 @@ class SellerProfileScreen extends ConsumerWidget {
         leading: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: AppColors.primaryLight.withOpacity(0.5),
+            color: AppColors.primaryLight.withValues(alpha: 0.5),
             shape: BoxShape.circle,
           ),
           child: Icon(icon, color: AppColors.primary, size: 20),

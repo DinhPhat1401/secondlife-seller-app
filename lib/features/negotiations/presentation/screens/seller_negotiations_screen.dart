@@ -83,7 +83,10 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
 
     final filtered = state.negotiations.where((item) {
       if (_activeFilter == 'ALL') return true;
-      return item.status.toUpperCase() == _activeFilter;
+      final effectiveStatus = (item.isPending && item.isEffectivelyExpired)
+          ? 'EXPIRED'
+          : item.status.toUpperCase();
+      return effectiveStatus == _activeFilter;
     }).toList();
 
     if (filtered.isEmpty) {
@@ -160,9 +163,9 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
 
   Widget _buildNegotiationCard(NegotiationModel n, NegotiationsState state) {
     final isMutating = state.mutatingIds.contains(n.id);
-    final expiredAtLocal = n.expiredAt != null
-        ? DateTime.tryParse(n.expiredAt!)?.toLocal()
-        : null;
+    final expiredAtLocal = n.expiredAtLocal;
+    final isPendingExpired = n.isPending && n.isEffectivelyExpired;
+    final isSellerProposed = n.proposedByRole.toUpperCase() == 'SELLER';
 
     return Container(
       decoration: BoxDecoration(
@@ -243,7 +246,7 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
                 ),
               ),
               const SizedBox(width: 8),
-              _buildStatusBadge(n.status),
+              _buildStatusBadge(isPendingExpired ? 'EXPIRED' : n.status),
             ],
           ),
           const Divider(height: 24),
@@ -306,7 +309,31 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
               ],
             ),
           ),
-          if (n.isPending) ...[
+          if (n.isPending && !n.isEffectivelyExpired && isSellerProposed) ...[
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: const BorderSide(color: AppColors.error),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+                onPressed: isMutating ? null : () => _handleCancel(n.id),
+                child: isMutating
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.error,
+                        ),
+                      )
+                    : const Text('Hủy đề xuất', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ] else if (n.isPending && !n.isEffectivelyExpired) ...[
             const SizedBox(height: 16),
             Row(
               children: [
@@ -345,6 +372,28 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
                   ),
                 ),
               ],
+            ),
+          ] else if (isPendingExpired) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.divider),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.schedule_rounded, color: AppColors.textMuted, size: 18),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Đề xuất giá này đã hết hiệu lực.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ] else if (n.isAccepted) ...[
             const SizedBox(height: 12),
@@ -467,6 +516,43 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(err ?? 'Có lỗi xảy ra khi từ chối thương lượng'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _handleCancel(String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hủy đề xuất giá?'),
+        content: const Text('Đề xuất giá bạn gửi cho người mua sẽ bị hủy bỏ.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Đóng')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hủy đề xuất', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      final success = await ref.read(sellerNegotiationsNotifierProvider.notifier).cancelNegotiation(id);
+      if (mounted) {
+        if (success) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Đã hủy đề xuất giá của bạn'), backgroundColor: AppColors.textSecondary),
+          );
+        } else {
+          final err = ref.read(sellerNegotiationsNotifierProvider).actionErrorMessage;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(err ?? 'Có lỗi xảy ra khi hủy đề xuất'),
               backgroundColor: AppColors.error,
             ),
           );

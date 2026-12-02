@@ -1,19 +1,121 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/auth/presentation/auth_providers.dart';
+import 'package:secondlife_app_seller/features/onboarding/presentation/onboarding_providers.dart';
 import 'package:secondlife_app_seller/features/shipments/data/shipment_repository.dart';
 import 'package:secondlife_app_seller/features/shipments/domain/shipment_models.dart';
 import 'package:secondlife_app_seller/features/shipments/presentation/widgets/tamper_seal_lookup_sheet.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_badge.dart';
+import 'package:secondlife_app_seller/shared/widgets/sl_qr_code.dart';
 import 'package:secondlife_app_seller/shared/widgets/inspection_deadline_countdown.dart';
 import '../../domain/order_models.dart';
 import '../order_providers.dart';
 import '../widgets/digital_inspection_certificate_sheet.dart';
 import '../widgets/seller_inspection_return_fee_card.dart';
+
+const List<({String label, String code})> kSellerInspectionStatusFilters = [
+  (label: 'Tất cả', code: 'ALL'),
+  (label: 'Chờ duyệt', code: 'WAITING_APPROVAL'),
+  (label: 'Chờ thanh toán', code: 'WAITING_PAYMENT'),
+  (label: 'Chờ hẹn / Giao Hub', code: 'PENDING_DISPATCH_SCHEDULE'),
+  (label: 'Đang kiểm định', code: 'IN_PROGRESS'),
+  (label: 'Đạt', code: 'PASSED'),
+  (label: 'Không đạt', code: 'FAILED'),
+];
+
+List<SellerInspectionOrderModel> filterSellerInspectionOrders(
+  List<SellerInspectionOrderModel> orders, {
+  required String statusGroup,
+  required String query,
+}) {
+  final q = query.trim().toLowerCase();
+  return orders.where((order) {
+    final s = order.status.trim().toUpperCase();
+    final matchesStatus = switch (statusGroup) {
+      'ALL' => true,
+      'WAITING_APPROVAL' =>
+        s == 'WAITING_SELLER_APPROVAL' || s == 'WAITING_BUYER_APPROVAL',
+      'WAITING_PAYMENT' =>
+        s == 'WAITING_FEE_PAYMENT' || s == 'PENDING_FINAL_PAYMENT',
+      'PENDING_DISPATCH_SCHEDULE' =>
+        s == 'CONFIRMED_PENDING_DISPATCH' ||
+            s == 'DISPATCHED' ||
+            s == 'SCHEDULED' ||
+            s == 'AT_CENTER_RECEIVED' ||
+            s == 'WAITING_INSPECTOR',
+      'IN_PROGRESS' => s == 'IN_PROGRESS' || s == 'INSPECTING',
+      'PASSED' =>
+        s == 'PASSED' ||
+            s == 'COMPLETED' ||
+            s == 'PAID_PENDING_DELIVERY' ||
+            s == 'DELIVERING_TO_BUYER' ||
+            s == 'FINAL_PAYMENT_PAID',
+      'FAILED' =>
+        s == 'FAILED' ||
+            s == 'REJECTED' ||
+            s == 'CANCELLED' ||
+            s == 'CANCELED' ||
+            s == 'EXPIRED',
+      _ => true,
+    };
+    if (!matchesStatus) return false;
+    if (q.isEmpty) return true;
+    return order.postTitle.toLowerCase().contains(q) ||
+        order.buyerName.toLowerCase().contains(q) ||
+        order.id.toLowerCase().contains(q) ||
+        (order.inspectionCenterName?.toLowerCase().contains(q) ?? false);
+  }).toList();
+}
+
+List<({String id, String title, String? note})> parseFailedChecklistItems(
+  String? checklistResultJson,
+) {
+  final raw = checklistResultJson?.trim();
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    List<dynamic> rawItems = const [];
+    if (decoded is List) {
+      rawItems = decoded;
+    } else if (decoded is Map) {
+      final candidate = decoded['items'] ?? decoded['checklistResults'];
+      if (candidate is List) rawItems = candidate;
+    }
+    final failed = <({String id, String title, String? note})>[];
+    for (final entry in rawItems) {
+      if (entry is! Map) continue;
+      final passed = entry['isPassed'] ?? entry['passed'];
+      if (passed != false) continue;
+      final id =
+          (entry['itemId'] ?? entry['checklistItemId'] ?? entry['id'] ?? '')
+              .toString()
+              .trim();
+      final title =
+          (entry['title'] ??
+                  entry['itemTitle'] ??
+                  entry['name'] ??
+                  'Hạng mục không đạt')
+              .toString()
+              .trim();
+      final note = (entry['note'] ?? entry['inspectorNote'] ?? '')
+          .toString()
+          .trim();
+      if (id.isNotEmpty) {
+        failed.add((id: id, title: title, note: note.isEmpty ? null : note));
+      }
+    }
+    return failed;
+  } catch (_) {
+    return const [];
+  }
+}
 
 class SellerOrdersScreen extends ConsumerStatefulWidget {
   final int initialMode;
@@ -34,9 +136,11 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final _searchController = TextEditingController();
+  final _inspectionSearchController = TextEditingController();
   final _currencyFormat = NumberFormat.currency(locale: 'vi_VN', symbol: 'đ');
   final _dateTimeFormat = DateFormat('dd/MM/yyyy HH:mm');
   late int _mainModeIndex; // 0: Đơn hàng, 1: Đơn kiểm định
+  String _inspectionStatusFilter = 'ALL';
   final Set<String> _busyActions = <String>{};
   bool _openedFocusedOrder = false;
 
@@ -94,130 +198,35 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
     }
   }
 
-  void _showOrderDetailSheet(SellerOrderModel order) {
+  void _showOrderDetailSheet(
+    SellerOrderModel order, {
+    ShipmentTrackingModel? activeShipment,
+  }) {
+    final loadedShipments =
+        ref.read(orderListNotifierProvider).orderShipmentsByOrder[order.id] ??
+        const <ShipmentTrackingModel>[];
+    final resolvedShipment =
+        activeShipment ??
+        loadedShipments
+            .where((s) => s.isReturnLeg && !s.isInterruptedOrRebookable)
+            .lastOrNull ??
+        loadedShipments
+            .where((s) => !s.isReturnLeg && !s.isInterruptedOrRebookable)
+            .lastOrNull;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+      builder: (ctx) => _SellerOrderDetailSheet(
+        order: order,
+        activeShipment: resolvedShipment,
+        cachedCommission:
+            ref.read(orderListNotifierProvider).commissionsByOrder[order.id],
+        shortId: _shortId(
+          (order.orderNumber ?? '').isNotEmpty ? order.orderNumber! : order.id,
         ),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Chi tiết đơn #${_shortId((order.orderNumber ?? '').isNotEmpty ? order.orderNumber! : order.id)}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
-              ),
-              const Divider(),
-              Text(
-                order.postTitle,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _detailRow('Trạng thái đơn', order.status.label),
-              if (order.escrowStatus != null && order.escrowStatus!.isNotEmpty)
-                _detailRow('Trạng thái bảo chứng', order.escrowStatus!),
-              _detailRow('Giá bán', _currencyFormat.format(order.itemPrice)),
-              _detailRow(
-                'Phí vận chuyển',
-                _currencyFormat.format(order.shippingFee),
-              ),
-              _detailRow(
-                'Phí sàn',
-                '-${_currencyFormat.format(order.platformFee)}',
-              ),
-              _detailRow(
-                'Thực nhận dự kiến',
-                _currencyFormat.format(order.netPayout),
-              ),
-              if (order.buyerName.isNotEmpty)
-                _detailRow('Người mua', order.buyerName),
-              if (order.deliveryAddress != null)
-                _detailRow(
-                  'Địa chỉ giao',
-                  order.deliveryAddress!.fullAddressText,
-                ),
-              if (order.createdAt != null && order.createdAt!.isNotEmpty)
-                _detailRow(
-                  'Ngày tạo',
-                  DateTime.tryParse(order.createdAt!) != null
-                      ? _dateTimeFormat.format(
-                          DateTime.parse(order.createdAt!).toLocal(),
-                        )
-                      : order.createdAt!,
-                ),
-              if (order.sellerConfirmedAt != null)
-                _detailRow(
-                  'Đã xác nhận lúc',
-                  _dateTimeFormat.format(order.sellerConfirmedAt!.toLocal()),
-                ),
-              if (order.shippingDeliveredAt != null)
-                _detailRow(
-                  'Giao thành công lúc',
-                  _dateTimeFormat.format(order.shippingDeliveredAt!.toLocal()),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 4,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 6,
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-        ],
+        currencyFormat: _currencyFormat,
+        dateTimeFormat: _dateTimeFormat,
       ),
     );
   }
@@ -317,6 +326,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   void dispose() {
     _tabController.dispose();
     _searchController.dispose();
+    _inspectionSearchController.dispose();
     super.dispose();
   }
 
@@ -917,6 +927,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
     }
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -931,138 +942,142 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     ? order.homeCheckInCode
                     : null);
 
-          return Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const Icon(
-                  Icons.qr_code_scanner,
-                  size: 48,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Mã Check-In Kỹ Thuật Viên Tại Nhà',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Cung cấp mã này cho Kỹ thuật viên khi đến nhà để xác nhận bắt đầu buổi kiểm định.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                if (code == null) ...[
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                    ),
-                    icon: const Icon(
-                      Icons.vpn_key,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                    label: const Text(
-                      'Lấy Mã Check-In',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                    onPressed: () async {
-                      final generated = await ref
-                          .read(orderListNotifierProvider.notifier)
-                          .fetchHomeCheckInCode(order.id);
-                      if (generated == null && ctx.mounted) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(
-                            content: Text('Không thể lấy mã check-in'),
-                            backgroundColor: AppColors.error,
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ] else ...[
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 14,
-                    ),
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 20),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.3),
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const Icon(
+                    Icons.qr_code_scanner,
+                    size: 40,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Mã Check-In Kỹ Thuật Viên Tại Nhà',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Cho Kỹ thuật viên quét mã QR hoặc đọc mã check-in bên dưới để xác nhận bắt đầu buổi kiểm định.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  if (code == null) ...[
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                      ),
+                      icon: const Icon(
+                        Icons.vpn_key,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                      label: const Text(
+                        'Lấy Mã Check-In',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      onPressed: () async {
+                        final generated = await ref
+                            .read(orderListNotifierProvider.notifier)
+                            .fetchHomeCheckInCode(order.id);
+                        if (generated == null && ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                              content: Text('Không thể lấy mã check-in'),
+                              backgroundColor: AppColors.error,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ] else ...[
+                    SlQrCode(data: code, size: 176),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SelectableText(
+                            code,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 2,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.copy,
+                              size: 20,
+                              color: AppColors.primary,
+                            ),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: code));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Đã sao chép mã check-in'),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SelectableText(
-                          code,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 2,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.copy,
-                            size: 20,
-                            color: AppColors.primary,
-                          ),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: code));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Đã sao chép mã check-in'),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (order.homeCheckedInAt != null) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.check_circle,
-                          color: AppColors.success,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'KTV đã check-in lúc: ${DateFormat('HH:mm - dd/MM/yyyy').format(order.homeCheckedInAt!.toLocal())}',
-                          style: const TextStyle(
+                    if (order.homeCheckedInAt != null) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.check_circle,
                             color: AppColors.success,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                            size: 16,
                           ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'KTV đã check-in lúc: ${DateFormat('HH:mm - dd/MM/yyyy').format(order.homeCheckedInAt!.toLocal())}',
+                            style: const TextStyle(
+                              color: AppColors.success,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
+                  const SizedBox(height: 16),
                 ],
-                const SizedBox(height: 20),
-              ],
+              ),
             ),
           );
         },
@@ -1071,100 +1086,21 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   }
 
   void _showAppealDialog(SellerInspectionOrderModel order) {
-    final reasonCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-
-    showDialog(
+    showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Khiếu Nại Kết Quả Kiểm Định (24h)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Nếu bạn cho rằng kết quả kiểm định chưa chính xác, hãy gửi yêu cầu khiếu nại để ban quản trị SecondLife xem xét.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: reasonCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Lý do khiếu nại *',
-                  hintText:
-                      'VD: Máy hoạt động bình thường, tiêu chí nhiệt độ không chính xác...',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: noteCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Ghi chú thêm',
-                  hintText: 'Mô tả thêm bằng chứng hoặc trao đổi với admin...',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: () async {
-              final reasonText = reasonCtrl.text.trim();
-              final noteText = noteCtrl.text.trim();
-              if (reasonText.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Vui lòng nhập lý do khiếu nại'),
-                    backgroundColor: AppColors.warning,
-                  ),
-                );
-                return;
-              }
-              Navigator.pop(ctx);
-              final ok = await ref
-                  .read(orderListNotifierProvider.notifier)
-                  .submitInspectionAppeal(
-                    order.id,
-                    reason: reasonText,
-                    note: noteText.isNotEmpty ? noteText : null,
-                  );
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      ok
-                          ? 'Đã gửi khiếu nại thành công. BQT sẽ xem xét trong 24h.'
-                          : (ref.read(orderListNotifierProvider).errorMessage ??
-                                'Không thể gửi khiếu nại. Vui lòng thử lại.'),
-                    ),
-                    backgroundColor: ok ? AppColors.success : AppColors.error,
-                  ),
-                );
-              }
-            },
-            child: const Text(
-              'Gửi khiếu nại',
-              style: TextStyle(color: Colors.white),
+      barrierDismissible: false,
+      builder: (ctx) => _InspectionAppealDialog(order: order),
+    ).then((ok) {
+      if (ok == true && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Đã gửi khiếu nại thành công. BQT sẽ xem xét trong 24h.',
             ),
+            backgroundColor: AppColors.success,
           ),
-        ],
-      ),
-    ).whenComplete(() {
-      reasonCtrl.dispose();
-      noteCtrl.dispose();
+        );
+      }
     });
   }
 
@@ -1173,6 +1109,11 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
     final state = ref.watch(orderListNotifierProvider);
     final orders = state.orders;
     final inspectionOrders = state.inspectionOrders;
+    final filteredInspectionOrders = filterSellerInspectionOrders(
+      inspectionOrders,
+      statusGroup: _inspectionStatusFilter,
+      query: _inspectionSearchController.text,
+    );
 
     if (widget.focusedOrderId != null &&
         !_openedFocusedOrder &&
@@ -1208,7 +1149,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
         bottom: widget.inspectionOrderId != null
             ? null
             : PreferredSize(
-                preferredSize: Size.fromHeight(_mainModeIndex == 0 ? 148 : 50),
+                preferredSize: Size.fromHeight(_mainModeIndex == 0 ? 148 : 148),
                 child: Column(
                   children: [
                     Container(
@@ -1358,6 +1299,85 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         indicatorWeight: 3,
                         tabs: _tabs.map((t) => Tab(text: t.label)).toList(),
                       ),
+                    ] else ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                        child: SizedBox(
+                          height: 38,
+                          child: TextField(
+                            controller: _inspectionSearchController,
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Tìm theo sản phẩm, người mua, trung tâm...',
+                              hintStyle: const TextStyle(fontSize: 12),
+                              prefixIcon: const Icon(Icons.search, size: 18),
+                              suffixIcon:
+                                  _inspectionSearchController.text.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(Icons.clear, size: 16),
+                                          onPressed: () {
+                                            _inspectionSearchController.clear();
+                                            setState(() {});
+                                          },
+                                        )
+                                      : null,
+                              filled: true,
+                              fillColor: AppColors.surface,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 0,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: AppColors.border,
+                                ),
+                              ),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        height: 46,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 4,
+                          ),
+                          itemCount: kSellerInspectionStatusFilters.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (ctx, idx) {
+                            final opt = kSellerInspectionStatusFilters[idx];
+                            final selected =
+                                _inspectionStatusFilter == opt.code;
+                            return ChoiceChip(
+                              label: Text(opt.label),
+                              selected: selected,
+                              selectedColor: AppColors.primaryLight,
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: selected
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: selected
+                                    ? AppColors.primary
+                                    : AppColors.textPrimary,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (val) {
+                                if (val) {
+                                  setState(
+                                    () => _inspectionStatusFilter = opt.code,
+                                  );
+                                }
+                              },
+                            );
+                          },
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -1442,7 +1462,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                             query: _searchController.text.trim(),
                           );
                     },
-                    child: inspectionOrders.isEmpty
+                    child: filteredInspectionOrders.isEmpty
                         ? ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
@@ -1464,9 +1484,11 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                                       ),
                                     ),
                                     const SizedBox(height: 12),
-                                    const Text(
-                                      'Chưa có đơn kiểm định nào',
-                                      style: TextStyle(
+                                    Text(
+                                      inspectionOrders.isEmpty
+                                          ? 'Chưa có đơn kiểm định nào'
+                                          : 'Không có đơn kiểm định nào khớp bộ lọc',
+                                      style: const TextStyle(
                                         color: AppColors.textSecondary,
                                       ),
                                     ),
@@ -1478,11 +1500,11 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         : ListView.separated(
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.all(16),
-                            itemCount: inspectionOrders.length,
+                            itemCount: filteredInspectionOrders.length,
                             separatorBuilder: (context, index) =>
                                 const SizedBox(height: 12),
                             itemBuilder: (context, index) {
-                              final order = inspectionOrders[index];
+                              final order = filteredInspectionOrders[index];
                               return _buildInspectionOrderCard(order, state);
                             },
                           ),
@@ -1606,78 +1628,96 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           const SizedBox(height: 12),
 
           // Payout Calculation Row
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          Builder(
+            builder: (_) {
+              final commission =
+                  order.commissionPreview ?? state.commissionsByOrder[order.id];
+              final displayPlatformFee =
+                  commission?.platformCommission ?? order.platformFee;
+              final displayNetPayout =
+                  commission?.sellerPayout ??
+                  (displayPlatformFee > 0
+                      ? (order.itemPrice - displayPlatformFee)
+                      : order.netPayout);
+              final ratePct = commission != null && commission.rate > 0
+                  ? (commission.rate <= 1
+                            ? commission.rate * 100
+                            : commission.rate)
+                        .toStringAsFixed(1)
+                        .replaceAll('.0', '')
+                  : null;
+              return Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Giá bán hàng',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: AppColors.textSecondary,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Giá bán hàng',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          _currencyFormat.format(order.itemPrice),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      _currencyFormat.format(order.itemPrice),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          ratePct != null ? 'Phí sàn ($ratePct%)' : 'Phí sàn',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          '-${_currencyFormat.format(displayPlatformFee)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        const Text(
+                          'Thực nhận vào Ví',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          _currencyFormat.format(displayNetPayout),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      order.commissionPreview != null
-                          ? 'Phí sàn (${(order.commissionPreview!.rate * 100).toStringAsFixed(0)}%)'
-                          : 'Phí sàn',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    Text(
-                      '-${_currencyFormat.format(order.platformFee)}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                        color: AppColors.error,
-                      ),
-                    ),
-                  ],
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    const Text(
-                      'Thực nhận vào Ví',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    Text(
-                      _currencyFormat.format(order.netPayout),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+              );
+            },
           ),
           if (order.isPendingFinalPayment) ...[
             const SizedBox(height: 12),
@@ -1906,7 +1946,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${activeOutboundShipment.legLabel}${activeOutboundShipment.statusDescription.isNotEmpty ? " • ${activeOutboundShipment.statusDescription}" : ""}',
+                    '${activeOutboundShipment.legLabel} • ${activeOutboundShipment.displayStatusTitle}',
                     style: const TextStyle(
                       fontSize: 11,
                       color: Color(0xFF7C2D12),
@@ -1972,7 +2012,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Hoàn hàng tranh chấp${order.orderReturn!.orderCode != null ? ' • Mã ${order.orderReturn!.orderCode}' : ''}${order.orderReturn!.shipmentStatus != null ? ' (${order.orderReturn!.shipmentStatus})' : ''}',
+                      'Hoàn hàng tranh chấp${order.orderReturn!.orderCode != null ? ' • Mã ${order.orderReturn!.orderCode}' : ''}${order.orderReturn!.shipmentStatus != null ? ' (${mapShipmentStatusTitle(order.orderReturn!.shipmentStatus) ?? order.orderReturn!.shipmentStatus})' : ''}',
                       style: const TextStyle(
                         fontSize: 11,
                         color: Color(0xFF92400E),
@@ -1985,25 +2025,64 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             ),
           ],
 
-          const SizedBox(height: 14),
+          const Divider(height: 20),
 
-          // Action Buttons
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.end,
-            children: [
-              if (order.hasInspection) ...[
+          // Action Buttons (clean balanced 2-column secondary grid + full-width primary CTA)
+          _buildSellerOrderCardActions(
+            secondaryActions: [
+              OutlinedButton.icon(
+                icon: const Icon(
+                  Icons.visibility_outlined,
+                  size: 15,
+                  color: Color(0xFF334155),
+                ),
+                label: const Text(
+                  'Xem chi tiết',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () => _showOrderDetailSheet(
+                  order,
+                  activeShipment: returnShipment ?? activeOutboundShipment,
+                ),
+              ),
+              if (order.hasInspection)
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.qr_code, size: 16),
+                  icon: const Icon(
+                    Icons.qr_code,
+                    size: 15,
+                    color: Color(0xFF0F766E),
+                  ),
                   label: const Text(
                     'Tem niêm phong',
-                    style: TextStyle(fontSize: 12),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0F766E),
+                    ),
                   ),
                   style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    side: const BorderSide(color: Color(0xFF99F6E4)),
+                    backgroundColor: const Color(0xFFF0FDFA),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   onPressed: () {
@@ -2015,29 +2094,140 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     );
                   },
                 ),
-              ],
+              if ((returnShipment != null && !returnShipment.isTerminal) ||
+                  (activeOutboundShipment != null &&
+                      !activeOutboundShipment.isTerminal) ||
+                  (activeOutboundShipment == null &&
+                      returnShipment == null &&
+                      order.status == OrderStatus.shipping))
+                OutlinedButton.icon(
+                  icon: _busyActions.contains('track_${order.id}')
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFFEA580C),
+                          ),
+                        )
+                      : const Icon(
+                          Icons.navigation_outlined,
+                          color: Color(0xFFEA580C),
+                          size: 15,
+                        ),
+                  label: Text(
+                    returnShipment != null ? 'Theo dõi hoàn' : 'Theo dõi',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFEA580C),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    side: const BorderSide(color: Color(0xFFFDBA74)),
+                    backgroundColor: const Color(0xFFFFF7ED),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: _busyActions.contains('track_${order.id}')
+                      ? null
+                      : () async {
+                          if (trackableShipmentId != null &&
+                              trackableShipmentId.isNotEmpty) {
+                            context.push(
+                              '/shipments/$trackableShipmentId/tracking',
+                              extra: returnShipment ?? activeOutboundShipment,
+                            );
+                            return;
+                          }
+                          await _runLockedAction('track_${order.id}', () async {
+                            final fetched = await ref
+                                .read(orderListNotifierProvider.notifier)
+                                .loadOrderShipments(order.id);
+                            if (!mounted) return;
+                            final resolvedReturn = fetched
+                                .where(
+                                  (s) =>
+                                      s.isReturnLeg &&
+                                      !s.isInterruptedOrRebookable,
+                                )
+                                .lastOrNull;
+                            final resolvedOutbound = fetched
+                                .where(
+                                  (s) =>
+                                      !s.isReturnLeg &&
+                                      !s.isInterruptedOrRebookable,
+                                )
+                                .lastOrNull;
+                            final resolved =
+                                resolvedReturn ??
+                                resolvedOutbound ??
+                                fetched.lastOrNull;
+                            final resolvedId = resolved?.shipmentId.trim();
+                            if (resolvedId != null && resolvedId.isNotEmpty) {
+                              context.push(
+                                '/shipments/$resolvedId/tracking',
+                                extra: resolved,
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Đơn hàng chưa có mã vận đơn Lalamove. Vui lòng tạo vận đơn hoặc thử lại sau.',
+                                  ),
+                                  backgroundColor: AppColors.warning,
+                                ),
+                              );
+                            }
+                          });
+                        },
+                ),
               if ((order.status == OrderStatus.pending ||
                       order.status == OrderStatus.confirmed) &&
                   activeOutboundShipment == null)
-                OutlinedButton(
+                OutlinedButton.icon(
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 15,
+                    color: Color(0xFFDC2626),
+                  ),
+                  label: const Text(
+                    'Hủy đơn',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFDC2626),
+                    ),
+                  ),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: const BorderSide(color: AppColors.error),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    side: const BorderSide(color: Color(0xFFFCA5A5)),
+                    backgroundColor: const Color(0xFFFEF2F2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   onPressed: () => _showCancelDialog(context, order.id),
-                  child: const Text('Hủy Đơn', style: TextStyle(fontSize: 12)),
                 ),
+            ],
+            primaryActions: [
               if (order.canSellerConfirm)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 40),
                     backgroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   icon: const Icon(
@@ -2047,8 +2237,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   ),
                   label: const Text(
                     'Xác Nhận Đơn',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
@@ -2091,10 +2283,12 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   activeOutboundShipment == null)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 40),
                     backgroundColor: const Color(0xFF0D9488),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   icon: const Icon(
@@ -2108,8 +2302,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         : (order.sellerReadyAt == null
                               ? 'Đã Gói Hàng • Tạo Vận Đơn'
                               : 'Tạo Vận Đơn Lalamove'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
@@ -2158,42 +2354,45 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           });
                         },
                 ),
-              if (activeOutboundShipment != null ||
-                  returnShipment != null ||
-                  order.status == OrderStatus.shipping ||
-                  order.status == OrderStatus.delivered)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF3B82F6),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                  ),
-                  icon: const Icon(
-                    Icons.route_outlined,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                  label: Text(
-                    returnShipment != null
-                        ? 'Theo Dõi Đơn Hoàn'
-                        : 'Theo Dõi Vận Đơn',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  onPressed: () {
-                    final shipmentId = trackableShipmentId ?? order.id;
-                    context.push('/shipments/$shipmentId/tracking');
-                  },
-                ),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSellerOrderCardActions({
+    required List<Widget> secondaryActions,
+    required List<Widget> primaryActions,
+  }) {
+    final rows = <Widget>[];
+    for (var i = 0; i < secondaryActions.length; i += 2) {
+      if (rows.isNotEmpty) {
+        rows.add(const SizedBox(height: 8));
+      }
+      if (i + 1 < secondaryActions.length) {
+        rows.add(
+          Row(
+            children: [
+              Expanded(child: secondaryActions[i]),
+              const SizedBox(width: 8),
+              Expanded(child: secondaryActions[i + 1]),
+            ],
+          ),
+        );
+      } else {
+        rows.add(SizedBox(width: double.infinity, child: secondaryActions[i]));
+      }
+    }
+    for (final primary in primaryActions) {
+      if (rows.isNotEmpty) {
+        rows.add(const SizedBox(height: 8));
+      }
+      rows.add(SizedBox(width: double.infinity, child: primary));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
     );
   }
 
@@ -2425,13 +2624,16 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Phí kiểm định:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
+                    const Expanded(
+                      child: Text(
+                        'Phí kiểm định:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       _currencyFormat.format(order.inspectionFee),
                       style: const TextStyle(
@@ -2446,13 +2648,16 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Cước gửi trạm (chiều đi):',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
+                      const Expanded(
+                        child: Text(
+                          'Cước gửi trạm (chiều đi):',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         _currencyFormat.format(order.shippingFee),
                         style: const TextStyle(
@@ -2466,13 +2671,16 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Dự phòng cước trả hàng (chiều về):',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
+                      const Expanded(
+                        child: Text(
+                          'Dự phòng cước trả hàng (chiều về):',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         _currencyFormat.format(order.returnShippingReserveFee),
                         style: const TextStyle(
@@ -2487,13 +2695,16 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Phần Người bán cần trả:',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
+                    const Expanded(
+                      child: Text(
+                        'Phần Người bán cần trả:',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       _currencyFormat.format(order.sellerFeeShare),
                       style: TextStyle(
@@ -2714,6 +2925,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                       InkWell(
                         onTap: () => context.push(
                           '/shipments/${hubInboundShipment.shipmentId}/tracking',
+                          extra: hubInboundShipment,
                         ),
                         child: const Text(
                           'Theo dõi >',
@@ -2728,7 +2940,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Mã Lalamove: #${hubInboundShipment.orderCode ?? hubInboundShipment.trackingNumber}${hubInboundShipment.statusDescription.isNotEmpty ? " (${hubInboundShipment.statusDescription})" : ""}',
+                    'Mã Lalamove: #${hubInboundShipment.orderCode ?? hubInboundShipment.trackingNumber} • ${hubInboundShipment.displayStatusTitle}',
                     style: const TextStyle(
                       fontSize: 11,
                       color: Color(0xFF1E3A8A),
@@ -2773,7 +2985,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                           ),
                         ],
                       ),
-                      SlBadge.warning(returnShipment.statusDescription),
+                      SlBadge.warning(returnShipment.displayStatusTitle),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -3284,6 +3496,1072 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SellerOrderDetailSheet extends ConsumerStatefulWidget {
+  final SellerOrderModel order;
+  final ShipmentTrackingModel? activeShipment;
+  final SellerCommissionPreviewModel? cachedCommission;
+  final String shortId;
+  final NumberFormat currencyFormat;
+  final DateFormat dateTimeFormat;
+
+  const _SellerOrderDetailSheet({
+    required this.order,
+    this.activeShipment,
+    this.cachedCommission,
+    required this.shortId,
+    required this.currencyFormat,
+    required this.dateTimeFormat,
+  });
+
+  @override
+  ConsumerState<_SellerOrderDetailSheet> createState() =>
+      _SellerOrderDetailSheetState();
+}
+
+class _SellerOrderDetailSheetState
+    extends ConsumerState<_SellerOrderDetailSheet> {
+  Map<String, dynamic>? _commission;
+  Map<String, dynamic>? _settlement;
+  bool _loadingBreakdown = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFinancialBreakdown();
+  }
+
+  Future<void> _loadFinancialBreakdown() async {
+    final repo = ref.read(orderRepositoryProvider);
+    Map<String, dynamic>? commission;
+    Map<String, dynamic>? settlement;
+    try {
+      final raw = await repo.getCommission(widget.order.id);
+      final data = raw['data'] ?? raw;
+      if (data is Map) {
+        commission = Map<String, dynamic>.from(data);
+      }
+    } catch (_) {}
+    if (widget.order.status == OrderStatus.delivered ||
+        widget.order.isCompletedReleased) {
+      try {
+        final raw = await repo.getSettlement(widget.order.id);
+        final data = raw['data'] ?? raw;
+        if (data is Map) {
+          settlement = Map<String, dynamic>.from(data);
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _commission = commission;
+      _settlement = settlement;
+      _loadingBreakdown = false;
+    });
+  }
+
+  double? _asDouble(dynamic val) {
+    if (val is num) return val.toDouble();
+    return double.tryParse(val?.toString() ?? '');
+  }
+
+  Widget _detailRow(String label, String value, {Color? valueColor}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: valueColor ?? const Color(0xFF0F172A),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _milestoneRow(
+    String label,
+    String timeText, {
+    bool isHighlight = false,
+  }) {
+    final dotColor = isHighlight
+        ? const Color(0xFF16A34A)
+        : const Color(0xFF64748B);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
+                color: isHighlight
+                    ? const Color(0xFF15803D)
+                    : const Color(0xFF475569),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            timeText,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: isHighlight
+                  ? const Color(0xFF15803D)
+                  : const Color(0xFF0F172A),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final activeShipment = widget.activeShipment;
+    final fallbackCommission =
+        order.commissionPreview ?? widget.cachedCommission;
+    final commissionRate =
+        _asDouble(_commission?['rate']) ?? fallbackCommission?.rate;
+    final commissionBase = _asDouble(
+      _settlement?['commissionBase'] ?? _commission?['commissionBase'],
+    );
+    final platformCommission =
+        _asDouble(
+          _settlement?['platformCommission'] ??
+              _commission?['platformCommission'],
+        ) ??
+        fallbackCommission?.platformCommission ??
+        order.platformFee;
+    final sellerPayout =
+        _asDouble(
+          _settlement?['sellerPayout'] ?? _commission?['sellerPayout'],
+        ) ??
+        fallbackCommission?.sellerPayout ??
+        (platformCommission > 0
+            ? (order.itemPrice - platformCommission)
+            : order.netPayout);
+    final ruleName = _commission?['ruleName']?.toString();
+    final settledAt = DateTime.tryParse(
+      _settlement?['settledAt']?.toString() ?? '',
+    );
+    final ratePct = commissionRate != null && commissionRate > 0
+        ? (commissionRate <= 1 ? commissionRate * 100 : commissionRate)
+              .toStringAsFixed(1)
+              .replaceAll('.0', '')
+        : null;
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Center(
+            child: Container(
+              width: 38,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Chi tiết đơn hàng',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: order.id));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Đã sao chép mã đơn hàng'),
+                            duration: Duration(seconds: 1),
+                          ),
+                        );
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '#${widget.shortId}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.copy_rounded,
+                            size: 13,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close, color: Color(0xFF475569)),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Status & Escrow pills
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: order.status == OrderStatus.delivered
+                              ? const Color(0xFFDCFCE7)
+                              : order.status == OrderStatus.cancelled ||
+                                    order.status == OrderStatus.expired
+                              ? const Color(0xFFFEE2E2)
+                              : const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          order.status.label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: order.status == OrderStatus.delivered
+                                ? const Color(0xFF15803D)
+                                : order.status == OrderStatus.cancelled ||
+                                      order.status == OrderStatus.expired
+                                ? const Color(0xFFB91C1C)
+                                : const Color(0xFF0369A1),
+                          ),
+                        ),
+                      ),
+                      if (order.escrowStatus != null &&
+                          order.escrowStatus!.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.verified_user_outlined,
+                                size: 13,
+                                color: Color(0xFF0F766E),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  formatEscrowStatusLabel(order.escrowStatus),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF334155),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 1. Product & Buyer Card
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: order.postThumbnail != null &&
+                                  order.postThumbnail!.isNotEmpty
+                              ? Image.network(
+                                  order.postThumbnail!,
+                                  width: 56,
+                                  height: 56,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    width: 56,
+                                    height: 56,
+                                    color: const Color(0xFFF1F5F9),
+                                    child: const Icon(
+                                      Icons.image_outlined,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                )
+                              : Container(
+                                  width: 56,
+                                  height: 56,
+                                  color: const Color(0xFFF1F5F9),
+                                  child: const Icon(
+                                    Icons.image_outlined,
+                                    color: Color(0xFF94A3B8),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                order.postTitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF0F172A),
+                                  height: 1.3,
+                                ),
+                              ),
+                              if (order.buyerName.isNotEmpty) ...[
+                                const SizedBox(height: 5),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 14,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        order.buyerPhone.isNotEmpty
+                                            ? '${order.buyerName} • ${order.buyerPhone}'
+                                            : order.buyerName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF64748B),
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 2. Financial & Commission Breakdown Card
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFAF8F5),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE7E2DA)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'CHI TIẾT THANH TOÁN & CHIẾT KHẤU',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _detailRow(
+                          'Giá bán sản phẩm',
+                          widget.currencyFormat.format(order.itemPrice),
+                        ),
+                        if (order.shippingFee > 0)
+                          _detailRow(
+                            'Phí vận chuyển (Người mua trả)',
+                            widget.currencyFormat.format(order.shippingFee),
+                          ),
+                        _detailRow(
+                          ratePct != null ? 'Phí sàn ($ratePct%)' : 'Phí sàn',
+                          '-${widget.currencyFormat.format(platformCommission)}',
+                          valueColor: AppColors.error,
+                        ),
+                        if (ruleName != null && ruleName.isNotEmpty)
+                          _detailRow('Chính sách phí', ruleName),
+                        if (commissionBase != null)
+                          _detailRow(
+                            'Giá trị tính phí',
+                            widget.currencyFormat.format(commissionBase),
+                          ),
+                        const Divider(height: 16),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                settledAt != null
+                                    ? 'Thực nhận đã đối soát'
+                                    : 'Thực nhận vào Ví',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              widget.currencyFormat.format(sellerPayout),
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.success,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_loadingBreakdown) ...[
+                          const SizedBox(height: 8),
+                          const LinearProgressIndicator(minHeight: 2),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 3. Delivery Address & Milestones Card
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (order.deliveryAddress != null &&
+                            order.deliveryAddress!.fullAddressText
+                                .trim()
+                                .isNotEmpty) ...[
+                          const Text(
+                            'ĐỊA CHỈ GIAO HÀNG',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 1),
+                                child: Icon(
+                                  Icons.location_on_outlined,
+                                  size: 16,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  order.deliveryAddress!.fullAddressText.trim(),
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF1E293B),
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if ((order.createdAt != null &&
+                                  order.createdAt!.isNotEmpty) ||
+                              order.sellerConfirmedAt != null ||
+                              order.shippingDeliveredAt != null ||
+                              settledAt != null)
+                            const Divider(height: 20),
+                        ],
+                        if ((order.createdAt != null &&
+                                order.createdAt!.isNotEmpty) ||
+                            order.sellerConfirmedAt != null ||
+                            order.shippingDeliveredAt != null ||
+                            settledAt != null) ...[
+                          const Text(
+                            'MỐC THỜI GIAN',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (order.createdAt != null &&
+                              order.createdAt!.isNotEmpty)
+                            _milestoneRow(
+                              'Đặt hàng',
+                              DateTime.tryParse(order.createdAt!) != null
+                                  ? widget.dateTimeFormat.format(
+                                      DateTime.parse(
+                                        order.createdAt!,
+                                      ).toLocal(),
+                                    )
+                                  : order.createdAt!,
+                            ),
+                          if (order.sellerConfirmedAt != null)
+                            _milestoneRow(
+                              'Đã xác nhận',
+                              widget.dateTimeFormat.format(
+                                order.sellerConfirmedAt!.toLocal(),
+                              ),
+                            ),
+                          if (order.shippingDeliveredAt != null)
+                            _milestoneRow(
+                              'Giao thành công',
+                              widget.dateTimeFormat.format(
+                                order.shippingDeliveredAt!.toLocal(),
+                              ),
+                              isHighlight: true,
+                            ),
+                          if (settledAt != null)
+                            _milestoneRow(
+                              'Quyết toán vào Ví',
+                              widget.dateTimeFormat.format(settledAt.toLocal()),
+                              isHighlight: true,
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  // 4. Shipment Card (Green completed w/o tracking button when delivered; Orange + CTA when active)
+                  if (activeShipment != null) ...[
+                    const SizedBox(height: 12),
+                    Builder(
+                      builder: (_) {
+                        final isDeliveredShipment =
+                            activeShipment.isDelivered ||
+                            (order.status == OrderStatus.delivered &&
+                                !activeShipment.isReturnLeg);
+                        final canTrackLive =
+                            !activeShipment.isTerminal && !isDeliveredShipment;
+                        final cardBg = isDeliveredShipment
+                            ? const Color(0xFFF0FDF4)
+                            : const Color(0xFFFFF7ED);
+                        final cardBorder = isDeliveredShipment
+                            ? const Color(0xFFBBF7D0)
+                            : const Color(0xFFFED7AA);
+                        final badgeBg = isDeliveredShipment
+                            ? const Color(0xFFDCFCE7)
+                            : const Color(0xFFFFEDD5);
+                        final accentColor = isDeliveredShipment
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFEA580C);
+                        final titleColor = isDeliveredShipment
+                            ? const Color(0xFF166534)
+                            : const Color(0xFF9A3412);
+                        final subtitleColor = isDeliveredShipment
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFF7C2D12);
+
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: cardBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: badgeBg,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      activeShipment.carrier.isNotEmpty
+                                          ? activeShipment.carrier.toUpperCase()
+                                          : 'LALAMOVE',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: accentColor,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '#${activeShipment.trackingNumber.isNotEmpty ? activeShipment.trackingNumber : activeShipment.shipmentId.substring(0, 8)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: titleColor,
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () {
+                                      final code =
+                                          activeShipment
+                                              .trackingNumber
+                                              .isNotEmpty
+                                          ? activeShipment.trackingNumber
+                                          : activeShipment.shipmentId;
+                                      Clipboard.setData(
+                                        ClipboardData(text: code),
+                                      );
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Đã sao chép mã vận đơn',
+                                          ),
+                                          duration: Duration(seconds: 1),
+                                        ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(4),
+                                      child: Icon(
+                                        Icons.copy_rounded,
+                                        size: 15,
+                                        color: accentColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Icon(
+                                    isDeliveredShipment
+                                        ? Icons.check_circle_rounded
+                                        : Icons.local_shipping_outlined,
+                                    size: 15,
+                                    color: accentColor,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      activeShipment.displayStatusTitle,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: subtitleColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (canTrackLive) ...[
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFEA580C),
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 11,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.local_shipping_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Theo dõi hành trình Lalamove',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      Navigator.pop(context);
+                                      context.push(
+                                        '/shipments/${activeShipment.shipmentId}/tracking',
+                                        extra: activeShipment,
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InspectionAppealDialog extends ConsumerStatefulWidget {
+  final SellerInspectionOrderModel order;
+
+  const _InspectionAppealDialog({required this.order});
+
+  @override
+  ConsumerState<_InspectionAppealDialog> createState() =>
+      _InspectionAppealDialogState();
+}
+
+class _InspectionAppealDialogState
+    extends ConsumerState<_InspectionAppealDialog> {
+  final _reasonCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+  final _picker = ImagePicker();
+  late final List<({String id, String title, String? note})> _failedItems;
+  final Set<String> _selectedItemIds = <String>{};
+  final List<File> _localPhotos = <File>[];
+  bool _submitting = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _failedItems = parseFailedChecklistItems(widget.order.checklistResultJson);
+  }
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickPhotos() async {
+    final remaining = 5 - _localPhotos.length;
+    if (remaining <= 0) return;
+    final picked = await _picker.pickMultiImage(imageQuality: 85);
+    if (!mounted || picked.isEmpty) return;
+    setState(() {
+      _localPhotos.addAll(picked.take(remaining).map((x) => File(x.path)));
+    });
+  }
+
+  Future<void> _submit() async {
+    final reasonText = _reasonCtrl.text.trim();
+    final noteText = _noteCtrl.text.trim();
+    if (reasonText.isEmpty) {
+      setState(() => _errorText = 'Vui lòng nhập lý do khiếu nại.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+    try {
+      final uploadedUrls = <String>[];
+      if (_localPhotos.isNotEmpty) {
+        final mediaRepo = ref.read(mediaRepositoryProvider);
+        for (final file in _localPhotos) {
+          final url = await mediaRepo.uploadImage(
+            file,
+            folder: 'inspection-appeals',
+          );
+          uploadedUrls.add(url);
+        }
+      }
+      final ok = await ref
+          .read(orderListNotifierProvider.notifier)
+          .submitInspectionAppeal(
+            widget.order.id,
+            reason: reasonText,
+            note: noteText.isNotEmpty ? noteText : null,
+            evidenceUrls: uploadedUrls.isNotEmpty ? uploadedUrls : null,
+            contestedItemIds: _selectedItemIds.isNotEmpty
+                ? _selectedItemIds.toList()
+                : null,
+          );
+      if (!mounted) return;
+      if (ok) {
+        Navigator.pop(context, true);
+      } else {
+        setState(() {
+          _submitting = false;
+          _errorText =
+              ref.read(orderListNotifierProvider).errorMessage ??
+              'Không thể gửi khiếu nại. Vui lòng thử lại.';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _errorText = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text(
+        'Khiếu Nại Kết Quả Kiểm Định (24h)',
+        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Nếu bạn cho rằng kết quả kiểm định chưa chính xác, hãy gửi yêu cầu khiếu nại kèm bằng chứng để ban quản trị SecondLife xem xét.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            if (_failedItems.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Chọn hạng mục muốn khiếu nại (không bắt buộc):',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              ..._failedItems.map((item) {
+                final checked = _selectedItemIds.contains(item.id);
+                return CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: checked,
+                  activeColor: AppColors.primary,
+                  title: Text(
+                    item.title,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  subtitle: item.note != null
+                      ? Text(
+                          item.note!,
+                          style: const TextStyle(fontSize: 11),
+                        )
+                      : null,
+                  onChanged: _submitting
+                      ? null
+                      : (val) => setState(() {
+                          if (val == true) {
+                            _selectedItemIds.add(item.id);
+                          } else {
+                            _selectedItemIds.remove(item.id);
+                          }
+                        }),
+                );
+              }),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _reasonCtrl,
+              enabled: !_submitting,
+              decoration: const InputDecoration(
+                labelText: 'Lý do khiếu nại *',
+                hintText:
+                    'VD: Máy hoạt động bình thường, tiêu chí nhiệt độ không chính xác...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteCtrl,
+              enabled: !_submitting,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Ghi chú thêm',
+                hintText: 'Mô tả thêm bằng chứng hoặc trao đổi với admin...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: (_submitting || _localPhotos.length >= 5)
+                  ? null
+                  : _pickPhotos,
+              icon: const Icon(Icons.add_a_photo_outlined, size: 16),
+              label: Text('Thêm ảnh bằng chứng (${_localPhotos.length}/5)'),
+            ),
+            if (_localPhotos.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 68,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _localPhotos.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (ctx, i) => Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.file(
+                          _localPhotos[i],
+                          width: 68,
+                          height: 68,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        child: InkWell(
+                          onTap: _submitting
+                              ? null
+                              : () => setState(() => _localPhotos.removeAt(i)),
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: const BoxDecoration(
+                              color: Colors.black54,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.close,
+                              size: 13,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            if (_errorText != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _errorText!,
+                style: const TextStyle(fontSize: 12, color: AppColors.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.pop(context, false),
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text(
+                  'Gửi khiếu nại',
+                  style: TextStyle(color: Colors.white),
+                ),
+        ),
+      ],
     );
   }
 }

@@ -153,15 +153,19 @@ class ReturnShippingDebtScreen extends ConsumerWidget {
                 children: [
                   const Icon(Icons.local_shipping_outlined, size: 20, color: AppColors.primary),
                   const SizedBox(width: 8),
-                  const Text(
-                    'Danh Sách Kiện Hàng Hoàn Trả',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                  const Expanded(
+                    child: Text(
+                      'Danh Sách Kiện Hàng Hoàn Trả',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   Text(
                     '${state.fees.length} kiện',
                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),

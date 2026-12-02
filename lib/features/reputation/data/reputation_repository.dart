@@ -76,28 +76,51 @@ class ReputationRepository {
     int page = 0,
     int size = 20,
   }) async {
+    final result = await getSellerReviewsPage(sellerId, page: page, size: size);
+    return result.items;
+  }
+
+  /// GET /api/v1/sellers/{sellerId}/reviews with pagination metadata
+  Future<({List<SellerOrderReviewItemModel> items, bool hasMore})>
+  getSellerReviewsPage(
+    String sellerId, {
+    int page = 0,
+    int size = 10,
+  }) async {
     try {
       final response = await client.get<Map<String, dynamic>>(
         ApiEndpoints.sellerReviews(sellerId),
         queryParameters: {'page': page, 'size': size},
       );
       final data = response.data;
-      if (data == null) return const [];
+      if (data == null) return (items: const <SellerOrderReviewItemModel>[], hasMore: false);
       final payload = data['data'] ?? data;
       List items = const [];
-      if (payload is Map && payload['content'] is List) {
-        items = payload['content'] as List;
-      } else if (payload is Map && payload['items'] is List) {
-        items = payload['items'] as List;
+      bool hasMore = false;
+      if (payload is Map) {
+        if (payload['content'] is List) {
+          items = payload['content'] as List;
+        } else if (payload['items'] is List) {
+          items = payload['items'] as List;
+        }
+        if (payload['last'] is bool) {
+          hasMore = payload['last'] == false;
+        } else if (payload['totalPages'] is num) {
+          hasMore = (page + 1) < (payload['totalPages'] as num).toInt();
+        } else {
+          hasMore = items.length >= size;
+        }
       } else if (payload is List) {
         items = payload;
+        hasMore = items.length >= size;
       }
-      return items
+      final parsed = items
           .whereType<Map<String, dynamic>>()
           .map(SellerOrderReviewItemModel.fromJson)
           .toList(growable: false);
+      return (items: parsed, hasMore: hasMore);
     } catch (_) {
-      return const [];
+      return (items: const <SellerOrderReviewItemModel>[], hasMore: false);
     }
   }
 }

@@ -1,12 +1,81 @@
 import 'dart:convert';
 import 'package:intl/intl.dart';
 
+double? _parseChatDouble(dynamic raw) {
+  if (raw is num) return raw.toDouble();
+  if (raw is String) return double.tryParse(raw.trim());
+  return null;
+}
+
+int? _parseChatInt(dynamic raw) {
+  if (raw is num) return raw.toInt();
+  if (raw is String) return int.tryParse(raw.trim());
+  return null;
+}
+
+String _nonEmptyOrDefault(dynamic raw, String fallback) {
+  final value = raw?.toString().trim() ?? '';
+  return value.isNotEmpty ? value : fallback;
+}
+
+bool isSameUserId(String? a, String? b) {
+  final left = a?.trim().toLowerCase() ?? '';
+  final right = b?.trim().toLowerCase() ?? '';
+  return left.isNotEmpty && right.isNotEmpty && left == right;
+}
+
+bool isSellerInRoom({required String? currentUserId, ChatRoomModel? room}) {
+  if (room == null) return true;
+  if (currentUserId == null || currentUserId.trim().isEmpty) return true;
+  if (isSameUserId(room.sellerId, currentUserId)) return true;
+  if (isSameUserId(room.buyerId, currentUserId)) return false;
+  return true;
+}
+
+bool isOwnChatMessage({
+  required ChatMessageModel message,
+  required String? currentUserId,
+  ChatRoomModel? room,
+}) {
+  if (message.senderId == 'ME') return true;
+  if (currentUserId != null && currentUserId.trim().isNotEmpty) {
+    return isSameUserId(message.senderId, currentUserId);
+  }
+  if (room != null && room.sellerId.trim().isNotEmpty) {
+    return isSameUserId(message.senderId, room.sellerId);
+  }
+  return false;
+}
+
+String resolvePartnerName({
+  required ChatRoomModel? room,
+  required String? currentUserId,
+}) {
+  if (room == null) return 'Khách hàng';
+  final isSeller = isSellerInRoom(currentUserId: currentUserId, room: room);
+  if (!isSeller) {
+    return _nonEmptyOrDefault(room.sellerName, 'Người bán');
+  }
+  return _nonEmptyOrDefault(room.buyerName, 'Người mua');
+}
+
+String? resolvePartnerAvatar({
+  required ChatRoomModel? room,
+  required String? currentUserId,
+}) {
+  if (room == null) return null;
+  final isSeller = isSellerInRoom(currentUserId: currentUserId, room: room);
+  final raw = isSeller ? room.buyerAvatar : room.sellerAvatar;
+  final trimmed = raw?.trim() ?? '';
+  return trimmed.isNotEmpty ? trimmed : null;
+}
+
 String? _parseSystemPayloadToPreview(Map parsed) {
   final type = parsed['type']?.toString().toUpperCase();
   final status = parsed['status']?.toString().toUpperCase();
 
   if (type == 'OFFER' || type == 'COUNTER_OFFER') {
-    final price = (parsed['price'] as num?)?.toDouble();
+    final price = _parseChatDouble(parsed['price']);
     final formattedPrice = price != null
         ? NumberFormat.currency(
             locale: 'vi_VN',
@@ -14,17 +83,37 @@ String? _parseSystemPayloadToPreview(Map parsed) {
             decimalDigits: 0,
           ).format(price)
         : '';
+    final senderRole = (parsed['senderRole'] ?? parsed['proposedByRole'])
+        ?.toString()
+        .toLowerCase();
+    final negId = (parsed['negotiationId'] ?? parsed['id'])?.toString();
+    final isSellerOffer =
+        senderRole == 'seller' ||
+        (negId != null &&
+            (negId.startsWith('seller-offer-') ||
+                negId.startsWith('seller-sug-'))) ||
+        type == 'COUNTER_OFFER';
 
     if (status == 'ACCEPTED') {
       return formattedPrice.isNotEmpty
           ? 'Đã chấp thuận đề xuất giá: $formattedPrice'
           : 'Đã chấp thuận đề xuất giá';
+    } else if (status == 'COMPLETED') {
+      return formattedPrice.isNotEmpty
+          ? 'Đã hoàn tất đơn hàng với giá: $formattedPrice'
+          : 'Đã hoàn tất đơn hàng theo giá thương lượng';
     } else if (status == 'REJECTED') {
       return formattedPrice.isNotEmpty
           ? 'Đã từ chối đề xuất giá: $formattedPrice'
           : 'Đã từ chối đề xuất giá';
-    } else if (status == 'CANCELLED' || status == 'EXPIRED') {
+    } else if (status == 'CANCELLED') {
+      return 'Đề xuất giá đã bị hủy';
+    } else if (status == 'EXPIRED') {
       return 'Đề xuất giá đã hết hiệu lực';
+    } else if (isSellerOffer) {
+      return formattedPrice.isNotEmpty
+          ? 'Người bán đề xuất giá: $formattedPrice'
+          : 'Người bán gửi đề xuất giá mới';
     } else {
       return formattedPrice.isNotEmpty
           ? 'Đề xuất giá mới: $formattedPrice'
@@ -35,7 +124,7 @@ String? _parseSystemPayloadToPreview(Map parsed) {
   if (type == 'INSPECTION_PROPOSAL') {
     final method = parsed['method']?.toString().toUpperCase();
     final methodLabel = method == 'AT_HOME' ? 'tại nhà' : 'tại Hub';
-    final buyerPct = (parsed['buyerFeePercent'] as num?)?.toInt();
+    final buyerPct = _parseChatInt(parsed['buyerFeePercent']);
     final feeSplit = (parsed['feeSplit'] ?? parsed['feePayer'])
         ?.toString()
         .toUpperCase();
@@ -47,23 +136,29 @@ String? _parseSystemPayloadToPreview(Map parsed) {
         ? 'Người bán chịu 100%'
         : 'Chia đôi 50/50';
 
-    final rawFee =
-        parsed['estimatedFeeVnd'] ??
-        parsed['totalAtCenterFee'] ??
-        parsed['baseInspectionFee'];
-    final fee = rawFee is num
-        ? rawFee.toDouble()
-        : double.tryParse(rawFee?.toString() ?? '');
+    final fee = _parseChatDouble(
+      parsed['estimatedFeeVnd'] ??
+          parsed['totalAtCenterFee'] ??
+          parsed['baseInspectionFee'],
+    );
     final formattedFee = fee != null && fee > 0
         ? ' (${NumberFormat.currency(locale: 'vi_VN', symbol: 'đ', decimalDigits: 0).format(fee)})'
         : '';
 
-    if (status == 'ACCEPTED') {
+    final effectiveStatus =
+        (parsed['orderStatus'] ?? parsed['status'])?.toString().toUpperCase();
+
+    if (effectiveStatus == 'ACCEPTED') {
       return 'Đã chấp thuận đề xuất kiểm định $methodLabel';
-    } else if (status == 'REJECTED') {
+    } else if (effectiveStatus == 'REJECTED') {
       return 'Đã từ chối đề xuất kiểm định $methodLabel';
-    } else if (status == 'CANCELLED') {
+    } else if (effectiveStatus == 'CANCELLED') {
       return 'Đề xuất kiểm định đã bị hủy';
+    } else if (effectiveStatus == 'COUNTERED' ||
+        effectiveStatus == 'WAITING_BUYER_APPROVAL') {
+      return 'Người bán đề xuất lại chia phí kiểm định';
+    } else if (effectiveStatus == 'WAITING_FEE_PAYMENT') {
+      return 'Đã thống nhất kiểm định • Chờ nộp phí';
     } else {
       return 'Đề xuất kiểm định $methodLabel • $splitLabel$formattedFee';
     }
@@ -129,12 +224,14 @@ class ChatRoomModel {
   final String? sellerAvatar;
   final String? lastMessage;
   final String? updatedAt;
+  final double? postPrice;
 
   const ChatRoomModel({
     required this.id,
     required this.postId,
     this.postTitle,
     this.postImageUrl,
+    this.postPrice,
     required this.buyerId,
     this.buyerName = 'Người mua',
     this.buyerAvatar,
@@ -154,11 +251,14 @@ class ChatRoomModel {
       postTitle: json['postTitle']?.toString() ?? '',
       postImageUrl:
           json['postImageUrl']?.toString() ?? json['thumbnailUrl']?.toString(),
+      postPrice: _parseChatDouble(
+        json['postPrice'] ?? json['price'] ?? json['originalPrice'],
+      ),
       buyerId: json['buyerId']?.toString() ?? '',
-      buyerName: json['buyerName']?.toString() ?? '',
+      buyerName: _nonEmptyOrDefault(json['buyerName'], 'Người mua'),
       buyerAvatar: json['buyerAvatar']?.toString(),
       sellerId: json['sellerId']?.toString() ?? '',
-      sellerName: json['sellerName']?.toString() ?? '',
+      sellerName: _nonEmptyOrDefault(json['sellerName'], 'Người bán'),
       sellerAvatar: json['sellerAvatar']?.toString(),
       lastMessage: json['lastMessage']?.toString(),
       updatedAt: json['updatedAt']?.toString(),
@@ -194,6 +294,13 @@ List<ChatMessageModel> sellerChatMessagesForDisplay(
           ? 'insp_$orderId'
           : 'insp_${message.sentAt}';
       if (!seenProposalKeys.add(key)) continue;
+    }
+    if (message.isOffer) {
+      final negId = message.offerNegotiationId?.trim() ?? '';
+      if (negId.isNotEmpty) {
+        final key = 'offer_$negId';
+        if (!seenProposalKeys.add(key)) continue;
+      }
     }
     filtered.add(message);
   }
@@ -273,6 +380,23 @@ class ChatMessageModel {
     return payload?['status']?.toString().toUpperCase();
   }
 
+  String? get offerExpiredAt =>
+      offerPayload?['expiredAt']?.toString() ??
+      offerPayload?['expiresAt']?.toString();
+
+  String? get offerSenderRole {
+    final payload = offerPayload;
+    final raw = payload?['senderRole'] ?? payload?['proposedByRole'];
+    return raw?.toString().toLowerCase();
+  }
+
+  bool get isSellerOffer =>
+      offerSenderRole == 'seller' ||
+      (offerNegotiationId != null &&
+          (offerNegotiationId!.startsWith('seller-offer-') ||
+              offerNegotiationId!.startsWith('seller-sug-'))) ||
+      systemType == 'COUNTER_OFFER';
+
   bool get isInspectionProposal {
     return systemType == 'INSPECTION_PROPOSAL';
   }
@@ -283,8 +407,17 @@ class ChatMessageModel {
   String? get inspectionProposalStatus =>
       inspectionProposalPayload?['status']?.toString().toUpperCase();
 
+  String? get inspectionOrderStatus =>
+      inspectionProposalPayload?['orderStatus']?.toString().toUpperCase();
+
+  String get effectiveInspectionStatus =>
+      inspectionOrderStatus ?? inspectionProposalStatus ?? 'PENDING';
+
   String? get inspectionProposalOrderId =>
       inspectionProposalPayload?['orderId']?.toString();
+
+  String? get inspectionProposedByRole =>
+      inspectionProposalPayload?['proposedByRole']?.toString().toLowerCase();
 
   factory ChatMessageModel.fromJson(Map<String, dynamic> json) {
     return ChatMessageModel(

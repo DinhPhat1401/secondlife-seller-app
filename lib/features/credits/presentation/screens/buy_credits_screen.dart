@@ -222,10 +222,14 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
                   children: [
                     // Tab 1: Combos
                     comboPackages.isEmpty
-                        ? _buildEmptyState('Đang tải danh sách combo...')
+                        ? _buildEmptyState(
+                            isLoading: creditState.isLoading,
+                            errorMessage: creditState.errorMessage,
+                            emptyMessage: 'Hiện chưa có gói combo ưu đãi nào.',
+                          )
                         : ListView.separated(
                             itemCount: comboPackages.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 12),
+                            separatorBuilder: (_, _) => const SizedBox(height: 12),
                             itemBuilder: (ctx, idx) {
                               final pkg = comboPackages[idx];
                               return _buildPackageCard(pkg, walletBalance);
@@ -234,10 +238,14 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
 
                     // Tab 2: Single packages
                     singlePackages.isEmpty
-                        ? _buildEmptyState('Đang tải danh sách gói...')
+                        ? _buildEmptyState(
+                            isLoading: creditState.isLoading,
+                            errorMessage: creditState.errorMessage,
+                            emptyMessage: 'Hiện chưa có gói lẻ nào.',
+                          )
                         : ListView.separated(
                             itemCount: singlePackages.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 12),
+                            separatorBuilder: (_, _) => const SizedBox(height: 12),
                             itemBuilder: (ctx, idx) {
                               final pkg = singlePackages[idx];
                               return _buildPackageCard(pkg, walletBalance);
@@ -271,19 +279,26 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
       child: Column(
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.stars_rounded, color: AppColors.primary, size: 20),
-                  SizedBox(width: 6),
-                  Text(
-                    'Số Dư Tín Dụng Hiện Có',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                  ),
-                ],
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(Icons.stars_rounded, color: AppColors.primary, size: 20),
+                    SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Số Dư Tín Dụng Hiện Có',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.account_balance_wallet_outlined, size: 15, color: AppColors.textSecondary),
                   const SizedBox(width: 4),
@@ -534,15 +549,63 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
     );
   }
 
-  Widget _buildEmptyState(String msg) {
+  Widget _buildEmptyState({
+    required bool isLoading,
+    required String? errorMessage,
+    required String emptyMessage,
+  }) {
+    if (isLoading) {
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text(
+              'Đang tải danh sách gói tín dụng...',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final hasError = errorMessage != null && errorMessage.trim().isNotEmpty;
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 12),
-          Text(msg, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              hasError ? Icons.cloud_off_outlined : Icons.inventory_2_outlined,
+              size: 44,
+              color: hasError ? AppColors.error : AppColors.textMuted,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              hasError ? errorMessage : emptyMessage,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await Future.wait([
+                  ref.read(creditNotifierProvider.notifier).loadInitialData(),
+                  ref
+                      .read(sellerWalletNotifierProvider.notifier)
+                      .loadWalletData(),
+                ]);
+              },
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Thử lại'),
+            ),
+          ],
+        ),
       ),
     );
   }

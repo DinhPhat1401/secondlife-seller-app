@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/presentation/auth_providers.dart';
+import '../../chat/presentation/chat_providers.dart';
 import '../../credits/presentation/credit_providers.dart';
 import '../../listings/domain/post_models.dart';
 import '../../listings/presentation/seller_listings_providers.dart';
@@ -12,12 +13,92 @@ import '../../listings/presentation/create_listing_providers.dart';
 import '../../notifications/presentation/notification_providers.dart';
 import '../../orders/domain/order_models.dart';
 import '../../orders/presentation/order_providers.dart';
+import '../../profile/presentation/profile_providers.dart';
 import '../../reputation/presentation/reputation_providers.dart';
 import '../../shipments/presentation/return_shipping_providers.dart';
 import '../../wallet/presentation/wallet_providers.dart';
 
 class DashboardTab extends ConsumerWidget {
-  const DashboardTab({super.key});
+  final void Function(int tabIndex, {String? listingStatus})? onSelectTab;
+
+  const DashboardTab({super.key, this.onSelectTab});
+
+  void _navigateToTab(
+    BuildContext context,
+    WidgetRef ref,
+    int tabIndex, {
+    String? listingStatus,
+  }) {
+    if (listingStatus != null) {
+      ref
+          .read(sellerListingsNotifierProvider.notifier)
+          .filterByStatus(listingStatus);
+    }
+    if (onSelectTab != null) {
+      onSelectTab!(tabIndex, listingStatus: listingStatus);
+    } else {
+      context.go('/dashboard?tab=$tabIndex');
+    }
+  }
+
+  Future<void> _handlePickupAddressTap(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final profileState = ref.read(profileNotifierProvider);
+    if (profileState.isPickupAddressLocked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            profileState.pickupLockReason ??
+                'Địa chỉ kho lấy hàng đang tạm khóa do có tin đăng hoặc đơn hàng đang hoạt động.',
+          ),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+
+    final pickup = profileState.pickupAddress;
+    final profile = profileState.profile;
+    final result = await context.push<Map<String, dynamic>?>(
+      '/seller-address',
+      extra: {
+        'initialLat': pickup?.latitude ?? profile?.latitude,
+        'initialLng': pickup?.longitude ?? profile?.longitude,
+        'initialAddress': pickup?.address ?? profile?.streetAddress,
+      },
+    );
+    if (result == null || !context.mounted) return;
+    final lat = (result['latitude'] as num?)?.toDouble();
+    final lng = (result['longitude'] as num?)?.toDouble();
+    if (lat == null || lng == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Không nhận được tọa độ đã chọn. Vui lòng chọn lại vị trí.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+    final saved = await ref
+        .read(profileNotifierProvider.notifier)
+        .updatePickupAddress(lat: lat, lng: lng);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved
+              ? 'Đã cập nhật kho lấy hàng Lalamove thành công!'
+              : (ref.read(profileNotifierProvider).errorMessage ??
+                    'Không thể lưu địa chỉ kho. Vui lòng thử lại.'),
+        ),
+        backgroundColor: saved ? AppColors.success : AppColors.error,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -25,6 +106,7 @@ class DashboardTab extends ConsumerWidget {
     final creditState = ref.watch(creditNotifierProvider);
     final walletState = ref.watch(sellerWalletNotifierProvider);
     final unreadCount = ref.watch(unreadNotificationCountProvider);
+    final unreadChatCount = ref.watch(unreadChatCountProvider);
     final listingsState = ref.watch(sellerListingsNotifierProvider);
     final orderState = ref.watch(orderListNotifierProvider);
     final reputationState = ref.watch(reputationNotifierProvider);
@@ -118,10 +200,34 @@ class DashboardTab extends ConsumerWidget {
           ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 23),
-            tooltip: 'Tin nhắn',
-            onPressed: () => context.push('/chats'),
+          Stack(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 23),
+                tooltip: 'Tin nhắn',
+                onPressed: () => context.push('/chats'),
+              ),
+              if (unreadChatCount > 0)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      unreadChatCount > 9 ? '9+' : '$unreadChatCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
           Stack(
             children: [
@@ -170,6 +276,7 @@ class DashboardTab extends ConsumerWidget {
                 .loadListings();
             await ref.read(orderListNotifierProvider.notifier).loadOrders();
             await ref.read(notificationNotifierProvider.notifier).loadData();
+            await ref.read(chatRoomsNotifierProvider.notifier).fetchRooms();
             await ref.read(reputationNotifierProvider.notifier).refresh();
             await ref.read(returnShippingDebtProvider.notifier).refresh();
           },
@@ -704,6 +811,12 @@ class DashboardTab extends ConsumerWidget {
                       'Đang bán',
                       Icons.check_circle_outline,
                       AppColors.success,
+                      onTap: () => _navigateToTab(
+                        context,
+                        ref,
+                        1,
+                        listingStatus: 'ACTIVE',
+                      ),
                     ),
                     const SizedBox(width: 12),
                     _buildStatBox(
@@ -720,6 +833,7 @@ class DashboardTab extends ConsumerWidget {
                       'Đơn hàng',
                       Icons.local_shipping_outlined,
                       AppColors.primary,
+                      onTap: () => _navigateToTab(context, ref, 2),
                     ),
                     const SizedBox(width: 12),
                     _buildStatBox(
@@ -735,6 +849,17 @@ class DashboardTab extends ConsumerWidget {
                       'Nháp / Duyệt',
                       Icons.hourglass_top_rounded,
                       AppColors.warning,
+                      onTap: () {
+                        final hasPending = listingsState.listings.any(
+                          (p) => p.status == ListingStatus.pending,
+                        );
+                        _navigateToTab(
+                          context,
+                          ref,
+                          1,
+                          listingStatus: hasPending ? 'PENDING' : 'DRAFT',
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -922,7 +1047,7 @@ class DashboardTab extends ConsumerWidget {
                     Icons.chevron_right_rounded,
                     color: AppColors.textMuted,
                   ),
-                  onTap: () => context.push('/seller-address'),
+                  onTap: () => _handlePickupAddressTap(context, ref),
                 ),
               ],
             ),
@@ -937,34 +1062,45 @@ class DashboardTab extends ConsumerWidget {
     String value,
     String label,
     IconData icon,
-    Color color,
-  ) {
+    Color color, {
+    VoidCallback? onTap,
+  }) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppColors.textSecondary,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: color, size: 20),
+                const SizedBox(height: 8),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

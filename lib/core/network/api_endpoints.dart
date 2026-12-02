@@ -140,6 +140,8 @@ class ApiEndpoints {
   // Shipping & Addresses
   static const String reverseGeocode = '/api/v1/shipping/reverse-geocode';
   static const String shippingPickupAddress = '/api/v1/shipping/pickup-address';
+  static const String shippingPickupAddressStatus =
+      '/api/v1/shipping/pickup-address/status';
   static const String shippingCities = '/api/v1/shipping/cities';
   static const String shippingVehicles = '/api/v1/shipping/vehicles';
   static const String shippingQuotes = '/api/v1/shipping/quotes';

@@ -23,7 +23,9 @@ const _reasonLabels = <String, String>{
 };
 
 class SellerDisputesScreen extends ConsumerStatefulWidget {
-  const SellerDisputesScreen({super.key});
+  final String? initialReportId;
+
+  const SellerDisputesScreen({super.key, this.initialReportId});
 
   @override
   ConsumerState<SellerDisputesScreen> createState() =>
@@ -34,6 +36,7 @@ class _SellerDisputesScreenState extends ConsumerState<SellerDisputesScreen> {
   final _searchController = TextEditingController();
   String _status = 'ALL';
   String _query = '';
+  bool _openedInitialReport = false;
 
   @override
   void dispose() {
@@ -75,6 +78,25 @@ class _SellerDisputesScreenState extends ConsumerState<SellerDisputesScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => _errorState(error),
         data: (items) {
+          final targetId = widget.initialReportId?.trim();
+          if (targetId != null && targetId.isNotEmpty && !_openedInitialReport) {
+            final matched = items
+                .where((r) => r.id == targetId || r.orderId == targetId)
+                .firstOrNull;
+            _openedInitialReport = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              _showDetails(
+                matched ??
+                    SellerUserReportModel(
+                      id: targetId,
+                      reasonCode: 'OTHER',
+                      description: '',
+                      status: 'OPEN',
+                    ),
+              );
+            });
+          }
           final filtered = _filter(items);
           return RefreshIndicator(
             onRefresh: () async => ref.invalidate(sellerUserReportsProvider),
@@ -418,8 +440,19 @@ class _SellerDisputeDetailSheetState
   final _messageCtrl = TextEditingController();
   final _picker = ImagePicker();
   final List<File> _localPhotos = [];
+  final Map<String, Future<Uint8List>> _evidenceFutureCache = {};
   bool _submitting = false;
   String? _submitError;
+
+  Future<Uint8List> _getEvidenceFuture(String url) {
+    return _evidenceFutureCache.putIfAbsent(
+      url,
+      () => ref
+          .read(sellerUserReportRepositoryProvider)
+          .readEvidence(url)
+          .then(Uint8List.fromList),
+    );
+  }
 
   @override
   void dispose() {
@@ -751,10 +784,8 @@ class _SellerDisputeDetailSheetState
   }
 
   Widget _evidenceTile(String url) {
-    final future = ref
-        .read(sellerUserReportRepositoryProvider)
-        .readEvidence(url);
-    return FutureBuilder<List<int>>(
+    final future = _getEvidenceFuture(url);
+    return FutureBuilder<Uint8List>(
       future: future,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -772,19 +803,20 @@ class _SellerDisputeDetailSheetState
             child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
           );
         }
+        final bytes = snapshot.data!;
         return GestureDetector(
           onTap: () => showDialog<void>(
             context: context,
             builder: (context) => Dialog(
               child: InteractiveViewer(
-                child: Image.memory(Uint8List.fromList(snapshot.data!)),
+                child: Image.memory(bytes),
               ),
             ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: Image.memory(
-              Uint8List.fromList(snapshot.data!),
+              bytes,
               width: 88,
               height: 88,
               fit: BoxFit.cover,

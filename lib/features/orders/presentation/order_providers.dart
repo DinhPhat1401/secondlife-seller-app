@@ -41,6 +41,7 @@ class OrderListState {
   final List<SellerInspectionOrderModel> inspectionOrders;
   final Map<String, List<ShipmentTrackingModel>> orderShipmentsByOrder;
   final Map<String, List<ShipmentTrackingModel>> inspectionShipmentsByOrder;
+  final Map<String, SellerCommissionPreviewModel> commissionsByOrder;
   final Map<String, String> homeCheckInCodes;
 
   const OrderListState({
@@ -53,6 +54,7 @@ class OrderListState {
     this.inspectionOrders = const [],
     this.orderShipmentsByOrder = const {},
     this.inspectionShipmentsByOrder = const {},
+    this.commissionsByOrder = const {},
     this.homeCheckInCodes = const {},
   });
 
@@ -68,6 +70,7 @@ class OrderListState {
     List<SellerInspectionOrderModel>? inspectionOrders,
     Map<String, List<ShipmentTrackingModel>>? orderShipmentsByOrder,
     Map<String, List<ShipmentTrackingModel>>? inspectionShipmentsByOrder,
+    Map<String, SellerCommissionPreviewModel>? commissionsByOrder,
     Map<String, String>? homeCheckInCodes,
   }) {
     return OrderListState(
@@ -86,6 +89,7 @@ class OrderListState {
           orderShipmentsByOrder ?? this.orderShipmentsByOrder,
       inspectionShipmentsByOrder:
           inspectionShipmentsByOrder ?? this.inspectionShipmentsByOrder,
+      commissionsByOrder: commissionsByOrder ?? this.commissionsByOrder,
       homeCheckInCodes: homeCheckInCodes ?? this.homeCheckInCodes,
     );
   }
@@ -165,6 +169,15 @@ class OrderListNotifier extends Notifier<OrderListState> {
               ord.orderReturn != null)) {
         loadOrderShipments(ord.id);
       }
+      if (ord.id.isNotEmpty &&
+          ord.commissionPreview == null &&
+          ord.platformFee <= 0 &&
+          ord.itemPrice > 0 &&
+          ord.status != OrderStatus.cancelled &&
+          ord.status != OrderStatus.expired &&
+          !state.commissionsByOrder.containsKey(ord.id)) {
+        loadOrderCommission(ord.id);
+      }
     }
     for (final insp in inspectionOrders ?? <SellerInspectionOrderModel>[]) {
       if (insp.isAtCenter) {
@@ -175,6 +188,27 @@ class OrderListNotifier extends Notifier<OrderListState> {
 
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);
+  }
+
+  Future<SellerCommissionPreviewModel?> loadOrderCommission(
+    String orderId,
+  ) async {
+    try {
+      final raw = await _repo.getCommission(orderId);
+      final data = raw['data'] ?? raw;
+      if (data is Map && ref.mounted) {
+        final preview = SellerCommissionPreviewModel.fromJson(
+          Map<String, dynamic>.from(data),
+        );
+        final updated = Map<String, SellerCommissionPreviewModel>.from(
+          state.commissionsByOrder,
+        );
+        updated[orderId] = preview;
+        state = state.copyWith(commissionsByOrder: updated);
+        return preview;
+      }
+    } catch (_) {}
+    return state.commissionsByOrder[orderId];
   }
 
   Future<List<ShipmentTrackingModel>> loadOrderShipments(String orderId) async {

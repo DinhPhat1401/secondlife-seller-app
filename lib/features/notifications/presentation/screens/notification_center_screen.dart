@@ -6,6 +6,174 @@ import '../../../../core/theme/app_colors.dart';
 import '../../domain/notification_models.dart';
 import '../notification_providers.dart';
 
+({String route, Object? extra})? resolveSellerNotificationTarget(
+  NotificationModel notif,
+) {
+  final rawUrl = notif.targetUrl?.trim();
+  final refType = (notif.referenceType ?? '').toUpperCase();
+  final refId = notif.referenceId?.trim();
+  final isInspectionRef =
+      notif.type == NotificationType.inspection ||
+      refType == 'INSPECTION' ||
+      refType == 'INSPECTION_ORDER';
+
+  if (rawUrl != null && rawUrl.isNotEmpty) {
+    final parsed = Uri.tryParse(rawUrl);
+    var path = (parsed?.path ?? rawUrl).trim();
+    if (path.length > 1 && path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+
+    if (path == '/' || path == '/dashboard' || path == '/seller/dashboard') {
+      final query = parsed?.hasQuery == true ? '?${parsed!.query}' : '';
+      return (route: '/dashboard$query', extra: null);
+    }
+
+    if (path == '/seller/onboarding' || path == '/seller-onboarding') {
+      return (route: '/seller-onboarding', extra: null);
+    }
+
+    final inspectionMatch = RegExp(
+      r'^(?:/seller/inspections|/orders/inspection)/([^/]+)(?:/decision)?$',
+    ).firstMatch(path);
+    if (inspectionMatch != null) {
+      final id = Uri.encodeComponent(inspectionMatch.group(1)!);
+      return (route: '/seller/inspections/$id', extra: null);
+    }
+
+    final orderMatch = RegExp(
+      r'^/(?:seller/)?orders/([^/]+)$',
+    ).firstMatch(path);
+    if (orderMatch != null) {
+      final id = Uri.encodeComponent(orderMatch.group(1)!);
+      if (isInspectionRef) {
+        final targetId = (refId != null && refId.isNotEmpty)
+            ? Uri.encodeComponent(refId)
+            : id;
+        return (route: '/seller/inspections/$targetId', extra: null);
+      }
+      return (route: '/seller/orders/$id', extra: null);
+    }
+
+    final editPostMatch = RegExp(
+      r'^(?:/seller/posts|/create-listing)/([^/]+)/edit$',
+    ).firstMatch(path);
+    if (editPostMatch != null) {
+      final id = Uri.encodeComponent(editPostMatch.group(1)!);
+      return (route: '/create-listing/$id/edit', extra: null);
+    }
+
+    final postMatch = RegExp(
+      r'^/(?:seller/)?posts/([^/]+)$',
+    ).firstMatch(path);
+    if (postMatch != null) {
+      final id = Uri.encodeComponent(postMatch.group(1)!);
+      return (route: '/seller/posts/$id', extra: null);
+    }
+
+    if (path == '/negotiations' || path == '/seller/negotiations') {
+      return (route: '/negotiations', extra: null);
+    }
+
+    final disputeDetailMatch = RegExp(
+      r'^/(?:reports|disputes|seller/disputes)/([^/]+)$',
+    ).firstMatch(path);
+    if (disputeDetailMatch != null) {
+      final id = Uri.encodeComponent(disputeDetailMatch.group(1)!);
+      return (route: '/seller/disputes/$id', extra: null);
+    }
+
+    if (path == '/reports' ||
+        path == '/disputes' ||
+        path == '/seller/disputes') {
+      return (route: '/disputes', extra: null);
+    }
+
+    final withdrawalDetailMatch = RegExp(
+      r'^/wallet/withdrawals/([^/]+)$',
+    ).firstMatch(path);
+    if (withdrawalDetailMatch != null) {
+      final id = Uri.encodeComponent(withdrawalDetailMatch.group(1)!);
+      return (route: '/wallet/withdrawals/$id', extra: null);
+    }
+
+    if (path == '/wallet/withdrawals') {
+      return (route: '/wallet/withdrawals', extra: null);
+    }
+
+    if (path == '/wallet' || path.startsWith('/wallet/')) {
+      return (route: '/wallet', extra: null);
+    }
+
+    if (path == '/profile' || path.startsWith('/profile/')) {
+      return (route: '/profile', extra: null);
+    }
+
+    if (path == '/orders' ||
+        path == '/chats' ||
+        path.startsWith('/chats/') ||
+        path == '/reputation' ||
+        path == '/return-shipping-debt' ||
+        path.startsWith('/shipments/')) {
+      final query = parsed?.hasQuery == true ? '?${parsed!.query}' : '';
+      return (route: '$path$query', extra: null);
+    }
+  }
+
+  switch (notif.type) {
+    case NotificationType.order:
+      if (refId != null && refId.isNotEmpty) {
+        return (
+          route: '/seller/orders/${Uri.encodeComponent(refId)}',
+          extra: null,
+        );
+      }
+      return (route: '/orders', extra: null);
+    case NotificationType.negotiation:
+      return (route: '/negotiations', extra: null);
+    case NotificationType.chat:
+      return (route: '/chats', extra: null);
+    case NotificationType.wallet:
+      if (refType.contains('WITHDRAW') && refId != null && refId.isNotEmpty) {
+        return (
+          route: '/wallet/withdrawals/${Uri.encodeComponent(refId)}',
+          extra: null,
+        );
+      }
+      return (route: '/wallet', extra: null);
+    case NotificationType.inspection:
+      if (refId != null && refId.isNotEmpty) {
+        return (
+          route: '/seller/inspections/${Uri.encodeComponent(refId)}',
+          extra: null,
+        );
+      }
+      return (route: '/orders', extra: const {'mode': 1});
+    case NotificationType.report:
+      if (refId != null && refId.isNotEmpty) {
+        return (
+          route: '/seller/disputes/${Uri.encodeComponent(refId)}',
+          extra: null,
+        );
+      }
+      return (route: '/disputes', extra: null);
+    case NotificationType.listing:
+      if (refId != null && refId.isNotEmpty) {
+        return (
+          route: '/seller/posts/${Uri.encodeComponent(refId)}',
+          extra: null,
+        );
+      }
+      return (route: '/dashboard?tab=1', extra: null);
+    case NotificationType.reputation:
+      return (route: '/reputation', extra: null);
+    case NotificationType.ekyc:
+      return (route: '/seller-onboarding', extra: null);
+    case NotificationType.system:
+      return null;
+  }
+}
+
 class NotificationCenterScreen extends ConsumerStatefulWidget {
   const NotificationCenterScreen({super.key});
 
@@ -38,126 +206,46 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
 
   ({String route, Object? extra})? _resolveNotificationTarget(
     NotificationModel notif,
-  ) {
-    final rawUrl = notif.targetUrl?.trim();
-    final refType = (notif.referenceType ?? '').toUpperCase();
-    final refId = notif.referenceId?.trim();
-    final isInspectionRef =
-        notif.type == NotificationType.inspection ||
-        refType == 'INSPECTION' ||
-        refType == 'INSPECTION_ORDER';
+  ) => resolveSellerNotificationTarget(notif);
 
-    if (rawUrl != null && rawUrl.isNotEmpty) {
-      final parsed = Uri.tryParse(rawUrl);
-      var path = (parsed?.path ?? rawUrl).trim();
-      if (path.length > 1 && path.endsWith('/')) {
-        path = path.substring(0, path.length - 1);
-      }
-
-      if (path == '/' || path == '/dashboard' || path == '/seller/dashboard') {
-        final query = parsed?.hasQuery == true ? '?${parsed!.query}' : '';
-        return (route: '/dashboard$query', extra: null);
-      }
-
-      if (path == '/seller/onboarding' || path == '/seller-onboarding') {
-        return (route: '/seller-onboarding', extra: null);
-      }
-
-      final inspectionMatch = RegExp(
-        r'^(?:/seller/inspections|/orders/inspection)/([^/]+)(?:/decision)?$',
-      ).firstMatch(path);
-      if (inspectionMatch != null) {
-        final id = Uri.encodeComponent(inspectionMatch.group(1)!);
-        return (route: '/seller/inspections/$id', extra: null);
-      }
-
-      final orderMatch = RegExp(
-        r'^/(?:seller/)?orders/([^/]+)$',
-      ).firstMatch(path);
-      if (orderMatch != null) {
-        final id = Uri.encodeComponent(orderMatch.group(1)!);
-        if (isInspectionRef) {
-          final targetId = (refId != null && refId.isNotEmpty)
-              ? Uri.encodeComponent(refId)
-              : id;
-          return (route: '/seller/inspections/$targetId', extra: null);
-        }
-        return (route: '/seller/orders/$id', extra: null);
-      }
-
-      final editPostMatch = RegExp(
-        r'^(?:/seller/posts|/create-listing)/([^/]+)/edit$',
-      ).firstMatch(path);
-      if (editPostMatch != null) {
-        final id = Uri.encodeComponent(editPostMatch.group(1)!);
-        return (route: '/create-listing/$id/edit', extra: null);
-      }
-
-      final postMatch = RegExp(
-        r'^/(?:seller/)?posts/([^/]+)$',
-      ).firstMatch(path);
-      if (postMatch != null) {
-        return (route: '/dashboard?tab=1', extra: null);
-      }
-
-      if (path == '/negotiations' || path == '/seller/negotiations') {
-        return (route: '/negotiations', extra: null);
-      }
-
-      if (path == '/reports' ||
-          path.startsWith('/reports/') ||
-          path == '/disputes' ||
-          path == '/seller/disputes') {
-        return (route: '/disputes', extra: null);
-      }
-
-      if (path == '/wallet' || path.startsWith('/wallet/')) {
-        return (route: '/wallet', extra: null);
-      }
-
-      if (path == '/profile' || path.startsWith('/profile/')) {
-        return (route: '/profile', extra: null);
-      }
-
-      if (path == '/orders' ||
-          path == '/chats' ||
-          path.startsWith('/chats/') ||
-          path == '/reputation' ||
-          path == '/return-shipping-debt' ||
-          path.startsWith('/shipments/')) {
-        final query = parsed?.hasQuery == true ? '?${parsed!.query}' : '';
-        return (route: '$path$query', extra: null);
-      }
-    }
-
-    switch (notif.type) {
-      case NotificationType.order:
-        return (route: '/orders', extra: null);
-      case NotificationType.negotiation:
-        return (route: '/negotiations', extra: null);
-      case NotificationType.chat:
-        return (route: '/chats', extra: null);
-      case NotificationType.wallet:
-        return (route: '/wallet', extra: null);
-      case NotificationType.inspection:
-        if (refId != null && refId.isNotEmpty) {
-          return (
-            route: '/seller/inspections/${Uri.encodeComponent(refId)}',
-            extra: null,
-          );
-        }
-        return (route: '/orders', extra: const {'mode': 1});
-      case NotificationType.report:
-        return (route: '/disputes', extra: null);
-      case NotificationType.listing:
-        return (route: '/dashboard?tab=1', extra: null);
-      case NotificationType.reputation:
-        return (route: '/reputation', extra: null);
-      case NotificationType.ekyc:
-        return (route: '/seller-onboarding', extra: null);
-      case NotificationType.system:
-        return null;
-    }
+  Future<void> _confirmClearAll() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Xóa tất cả thông báo'),
+        content: const Text(
+          'Toàn bộ thông báo (kể cả chưa đọc) sẽ bị xóa khỏi danh sách của bạn. Bạn có chắc chắn muốn tiếp tục?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Xóa tất cả',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = await ref.read(notificationNotifierProvider.notifier).clearAll();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Đã xóa tất cả thông báo.'
+              : 'Không thể xóa thông báo. Vui lòng thử lại.',
+        ),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+      ),
+    );
   }
 
   void _handleNotificationTap(NotificationModel notif) {
@@ -215,6 +303,8 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Đã dọn dẹp các thông báo đã đọc.')),
                 );
+              } else if (val == 'clear_all') {
+                _confirmClearAll();
               }
             },
             itemBuilder: (ctx) => [
@@ -238,6 +328,19 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
                   ],
                 ),
               ),
+              const PopupMenuItem(
+                value: 'clear_all',
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_sweep_outlined, size: 18, color: AppColors.error),
+                    SizedBox(width: 10),
+                    Text(
+                      'Xóa tất cả',
+                      style: TextStyle(color: AppColors.error),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ],
@@ -252,28 +355,53 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
-                children: _categories.map((cat) {
-                  final isSelected = _selectedCategory == cat.code;
-                  return Padding(
+                children: [
+                  Padding(
                     padding: const EdgeInsets.only(right: 8.0),
-                    child: ChoiceChip(
-                      label: Text(cat.label),
-                      selected: isSelected,
+                    child: FilterChip(
+                      label: const Text('Chưa đọc'),
+                      selected: state.unreadOnly,
                       selectedColor: AppColors.primaryLight,
+                      checkmarkColor: AppColors.primary,
                       labelStyle: TextStyle(
                         fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                        fontWeight: state.unreadOnly
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                        color: state.unreadOnly
+                            ? AppColors.primary
+                            : AppColors.textPrimary,
                       ),
                       onSelected: (selected) {
-                        if (selected) {
-                          setState(() => _selectedCategory = cat.code);
-                          ref.read(notificationNotifierProvider.notifier).filterByType(cat.code);
-                        }
+                        ref
+                            .read(notificationNotifierProvider.notifier)
+                            .toggleUnreadOnly(selected);
                       },
                     ),
-                  );
-                }).toList(),
+                  ),
+                  ..._categories.map((cat) {
+                    final isSelected = _selectedCategory == cat.code;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8.0),
+                      child: ChoiceChip(
+                        label: Text(cat.label),
+                        selected: isSelected,
+                        selectedColor: AppColors.primaryLight,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                        ),
+                        onSelected: (selected) {
+                          if (selected) {
+                            setState(() => _selectedCategory = cat.code);
+                            ref.read(notificationNotifierProvider.notifier).filterByType(cat.code);
+                          }
+                        },
+                      ),
+                    );
+                  }),
+                ],
               ),
             ),
           ),
@@ -290,7 +418,7 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
                       : ListView.separated(
                           padding: const EdgeInsets.all(12),
                           itemCount: state.notifications.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final notif = state.notifications[index];
                             return _buildNotificationCard(notif);
@@ -365,12 +493,14 @@ class _NotificationCenterScreenState extends ConsumerState<NotificationCenterScr
             color: notif.isRead ? Colors.white : const Color(0xFFFFFBF9),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: notif.isRead ? AppColors.border : AppColors.primary.withOpacity(0.3),
+              color: notif.isRead
+                  ? AppColors.border
+                  : AppColors.primary.withValues(alpha: 0.3),
               width: notif.isRead ? 1 : 1.5,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.02),
+                color: Colors.black.withValues(alpha: 0.02),
                 blurRadius: 4,
                 offset: const Offset(0, 2),
               ),

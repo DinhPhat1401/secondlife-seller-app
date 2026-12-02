@@ -3,6 +3,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../profile_providers.dart';
 
+String? validateStrongPassword(
+  String? val, {
+  String? currentPassword,
+}) {
+  if (val == null || val.isEmpty) {
+    return 'Vui lòng nhập mật khẩu mới';
+  }
+  if (val.length > 72 ||
+      !RegExp(
+        r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$',
+      ).hasMatch(val)) {
+    return 'Cần ít nhất 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt';
+  }
+  if (currentPassword != null &&
+      currentPassword.isNotEmpty &&
+      val == currentPassword) {
+    return 'Mật khẩu mới không được trùng với mật khẩu cũ';
+  }
+  return null;
+}
+
 class ChangePasswordSheet extends ConsumerStatefulWidget {
   const ChangePasswordSheet({super.key});
 
@@ -104,6 +125,9 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
                 obscureText: _obscureNew,
                 decoration: InputDecoration(
                   labelText: 'Mật khẩu mới',
+                  helperText:
+                      'Tối thiểu 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt',
+                  helperMaxLines: 2,
                   prefixIcon: const Icon(Icons.lock_reset_outlined),
                   suffixIcon: IconButton(
                     icon: Icon(_obscureNew ? Icons.visibility_off : Icons.visibility),
@@ -111,15 +135,10 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
                   ),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                validator: (val) {
-                  if (val == null || val.trim().length < 6) {
-                    return 'Mật khẩu mới phải có tối thiểu 6 ký tự';
-                  }
-                  if (val == _currentPasswordController.text) {
-                    return 'Mật khẩu mới không được trùng với mật khẩu cũ';
-                  }
-                  return null;
-                },
+                validator: (val) => validateStrongPassword(
+                  val,
+                  currentPassword: _currentPasswordController.text,
+                ),
               ),
               const SizedBox(height: 12),
               // Confirm password
@@ -158,18 +177,21 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
                     ? null
                     : () async {
                         if (_formKey.currentState?.validate() != true) return;
+                        setState(() => _localError = null);
                         final ok = await ref
                             .read(profileNotifierProvider.notifier)
                             .changePassword(
-                              currentPassword: _currentPasswordController.text.trim(),
-                              newPassword: _newPasswordController.text.trim(),
+                              currentPassword: _currentPasswordController.text,
+                              newPassword: _newPasswordController.text,
                             );
-                        if (mounted) {
+                        if (context.mounted) {
                           if (ok) {
                             Navigator.pop(context, true);
                           } else {
+                            final freshError =
+                                ref.read(profileNotifierProvider).errorMessage;
                             setState(() {
-                              _localError = state.errorMessage ?? 'Đổi mật khẩu thất bại.';
+                              _localError = freshError ?? 'Đổi mật khẩu thất bại.';
                             });
                           }
                         }

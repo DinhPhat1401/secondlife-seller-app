@@ -43,4 +43,29 @@ class NegotiationRepository {
     final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
     return NegotiationModel.fromJson(data as Map<String, dynamic>);
   }
+
+  Future<NegotiationModel> createSellerCounterOffer({
+    required String postId,
+    required String buyerId,
+    required double offeredPrice,
+  }) async {
+    final response = await _client.post(
+      '/api/v1/negotiations/counter-offer',
+      data: {
+        'postId': postId,
+        'buyerId': buyerId,
+        'offeredPrice': offeredPrice,
+      },
+    );
+    final raw = response.data;
+    final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
+    return NegotiationModel.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<NegotiationModel> cancelNegotiation(String id) async {
+    final response = await _client.put('/api/v1/negotiations/$id/cancel');
+    final raw = response.data;
+    final data = (raw is Map && raw.containsKey('data')) ? raw['data'] : raw;
+    return NegotiationModel.fromJson(data as Map<String, dynamic>);
+  }
 }

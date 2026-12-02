@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,8 +22,12 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController(text: 'seller@secondlife.com');
-  final _passwordController = TextEditingController(text: 'seller@123456');
+  final _emailController = TextEditingController(
+    text: kDebugMode ? 'seller@secondlife.com' : '',
+  );
+  final _passwordController = TextEditingController(
+    text: kDebugMode ? 'seller@123456' : '',
+  );
   bool _obscurePassword = true;
   bool _acceptedTerms = false;
   bool _showTermsError = false;
@@ -284,51 +289,53 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       builder: (dialogCtx) {
         return AlertDialog(
           title: const Text('Cấu hình URL Máy chủ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Nhập địa chỉ máy chủ backend hoặc chọn nhanh:',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                decoration: const InputDecoration(
-                  labelText: 'Base URL',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Nhập địa chỉ máy chủ backend hoặc chọn nhanh:',
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.flash_on, size: 14, color: AppColors.primary),
-                    label: const Text('Ngrok Tunnel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                    onPressed: () => controller.text = 'https://clinking-slicing-visibly.ngrok-free.dev',
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(
+                    labelText: 'Base URL',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
-                  ActionChip(
-                    avatar: const Icon(Icons.usb, size: 14, color: AppColors.textSecondary),
-                    label: const Text('ADB USB (127.0.0.1)', style: TextStyle(fontSize: 12)),
-                    onPressed: () => controller.text = 'http://127.0.0.1:8080',
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.wifi, size: 14, color: AppColors.textSecondary),
-                    label: const Text('Wi-Fi PC (172.16.30.181)', style: TextStyle(fontSize: 12)),
-                    onPressed: () => controller.text = 'http://172.16.30.181:8080',
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.phone_android, size: 14, color: AppColors.textSecondary),
-                    label: const Text('Emulator (10.0.2.2)', style: TextStyle(fontSize: 12)),
-                    onPressed: () => controller.text = 'http://10.0.2.2:8080',
-                  ),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.flash_on, size: 14, color: AppColors.primary),
+                      label: const Text('Ngrok Tunnel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      onPressed: () => controller.text = 'https://clinking-slicing-visibly.ngrok-free.dev',
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.usb, size: 14, color: AppColors.textSecondary),
+                      label: const Text('ADB USB (127.0.0.1)', style: TextStyle(fontSize: 12)),
+                      onPressed: () => controller.text = 'http://127.0.0.1:8080',
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.wifi, size: 14, color: AppColors.textSecondary),
+                      label: const Text('Wi-Fi PC (172.16.30.181)', style: TextStyle(fontSize: 12)),
+                      onPressed: () => controller.text = 'http://172.16.30.181:8080',
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.phone_android, size: 14, color: AppColors.textSecondary),
+                      label: const Text('Emulator (10.0.2.2)', style: TextStyle(fontSize: 12)),
+                      onPressed: () => controller.text = 'http://10.0.2.2:8080',
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -377,34 +384,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Logo & Brand Header
+                  // Logo & Brand Header (long-press to configure server URL)
                   Center(
-                    child: Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.06),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
-                        child: Image.asset(
-                          'assets/images/logo.png',
-                          width: 80,
-                          height: 80,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
-                            color: AppColors.primaryLight,
-                            child: const Icon(
-                              Icons.storefront_rounded,
-                              size: 42,
-                              color: AppColors.primary,
+                    child: GestureDetector(
+                      onLongPress: _showServerUrlDialog,
+                      child: Container(
+                        width: 80,
+                        height: 80,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(22),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.06),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(22),
+                          child: Image.asset(
+                            'assets/images/logo.png',
+                            width: 80,
+                            height: 80,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: AppColors.primaryLight,
+                              child: const Icon(
+                                Icons.storefront_rounded,
+                                size: 42,
+                                color: AppColors.primary,
+                              ),
                             ),
                           ),
                         ),
@@ -551,38 +561,55 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  if (kDebugMode) ...[
+                    const SizedBox(height: 24),
 
-                  // Server URL indicator with Quick Switch Dialog
-                  GestureDetector(
-                    onTap: _showServerUrlDialog,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.dns_outlined, size: 14, color: AppColors.textMuted),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              AppConfig.baseUrl,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+                    // Server URL indicator with Quick Switch Dialog (debug only; long-press logo in release)
+                    GestureDetector(
+                      onTap: _showServerUrlDialog,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.dns_outlined,
+                              size: 14,
+                              color: AppColors.textMuted,
                             ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.tune_rounded, size: 14, color: AppColors.primary),
-                        ],
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                AppConfig.baseUrl,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Icon(
+                              Icons.tune_rounded,
+                              size: 14,
+                              color: AppColors.primary,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

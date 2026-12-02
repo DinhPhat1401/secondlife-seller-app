@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/presentation/auth_providers.dart';
 import '../../domain/chat_models.dart';
 import '../chat_providers.dart';
 
@@ -14,6 +15,15 @@ class ChatInboxScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final chatState = ref.watch(chatRoomsNotifierProvider);
@@ -40,6 +50,40 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
       ),
       body: Column(
         children: [
+          // Search Bar
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) => setState(() => _searchQuery = value),
+              decoration: InputDecoration(
+                hintText: 'Tìm theo tên người mua hoặc sản phẩm...',
+                hintStyle: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textMuted),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+              ),
+            ),
+          ),
           // Banner directing to Negotiations
           InkWell(
             onTap: () => context.push('/negotiations'),
@@ -110,7 +154,23 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
       );
     }
 
-    if (chatState.rooms.isEmpty) {
+    final currentUserId = ref.watch(
+      authNotifierProvider.select((s) => s.user?.id),
+    );
+    final query = _searchQuery.trim().toLowerCase();
+    final filteredRooms = query.isEmpty
+        ? chatState.rooms
+        : chatState.rooms.where((room) {
+            final partnerName = resolvePartnerName(
+              room: room,
+              currentUserId: currentUserId,
+            );
+            return partnerName.toLowerCase().contains(query) ||
+                (room.postTitle ?? '').toLowerCase().contains(query) ||
+                room.displayLastMessage.toLowerCase().contains(query);
+          }).toList();
+
+    if (filteredRooms.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -118,14 +178,21 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
             Icon(Icons.chat_bubble_outline_rounded,
                 size: 64, color: AppColors.textMuted.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
-            const Text(
-              'Chưa có tin nhắn nào',
-              style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+            Text(
+              query.isEmpty
+                  ? 'Chưa có tin nhắn nào'
+                  : 'Không tìm thấy cuộc trò chuyện phù hợp',
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Khi khách hàng hỏi mua sản phẩm, cuộc trò chuyện sẽ hiện ở đây',
-              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            Text(
+              query.isEmpty
+                  ? 'Khi khách hàng hỏi mua sản phẩm, cuộc trò chuyện sẽ hiện ở đây'
+                  : 'Thử tìm bằng tên khách hàng hoặc từ khóa khác',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
               textAlign: TextAlign.center,
             ),
           ],
@@ -138,27 +205,52 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
       onRefresh: () => ref.read(chatRoomsNotifierProvider.notifier).fetchRooms(),
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        itemCount: chatState.rooms.length,
+        itemCount: filteredRooms.length,
         separatorBuilder: (context, index) => const Divider(height: 1, indent: 68),
         itemBuilder: (context, index) {
-          final room = chatState.rooms[index];
-          return _buildRoomTile(context, room);
+          final room = filteredRooms[index];
+          return _buildRoomTile(
+            context,
+            room,
+            currentUserId: currentUserId,
+            isUnread: chatState.isUnread(room),
+          );
         },
       ),
     );
   }
 
-  Widget _buildRoomTile(BuildContext context, ChatRoomModel room) {
+  Widget _buildRoomTile(
+    BuildContext context,
+    ChatRoomModel room, {
+    required String? currentUserId,
+    required bool isUnread,
+  }) {
+    final partnerName = resolvePartnerName(
+      room: room,
+      currentUserId: currentUserId,
+    );
+    final partnerAvatar = resolvePartnerAvatar(
+      room: room,
+      currentUserId: currentUserId,
+    );
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      onTap: () => context.push('/chats/${room.id}', extra: room),
+      onTap: () {
+        ref.read(chatRoomsNotifierProvider.notifier).markRoomRead(room.id);
+        context.push('/chats/${room.id}', extra: room);
+      },
       leading: Stack(
         children: [
           CircleAvatar(
             radius: 26,
             backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+            foregroundImage: partnerAvatar != null
+                ? NetworkImage(partnerAvatar)
+                : null,
+            onForegroundImageError: partnerAvatar != null ? (_, _) {} : null,
             child: Text(
-              room.buyerName.isNotEmpty ? room.buyerName[0].toUpperCase() : 'U',
+              partnerName.isNotEmpty ? partnerName[0].toUpperCase() : 'U',
               style: const TextStyle(
                 color: AppColors.primary,
                 fontWeight: FontWeight.bold,
@@ -190,8 +282,12 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
         children: [
           Expanded(
             child: Text(
-              room.buyerName,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              partnerName,
+              style: TextStyle(
+                fontWeight: isUnread ? FontWeight.w800 : FontWeight.bold,
+                fontSize: 14,
+                color: AppColors.textPrimary,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -199,14 +295,18 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
           if (room.updatedAt != null)
             Text(
               _formatTime(room.updatedAt!),
-              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: isUnread ? FontWeight.w700 : FontWeight.normal,
+                color: isUnread ? AppColors.primary : AppColors.textMuted,
+              ),
             ),
         ],
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (room.postTitle != null) ...[
+          if (room.postTitle != null && room.postTitle!.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(
               'Tin: ${room.postTitle}',
@@ -216,11 +316,34 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
             ),
           ],
           const SizedBox(height: 2),
-          Text(
-            room.displayLastMessage,
-            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  room.displayLastMessage,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isUnread ? FontWeight.w600 : FontWeight.normal,
+                    color: isUnread
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (isUnread) ...[
+                const SizedBox(width: 8),
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration: const BoxDecoration(
+                    color: AppColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),

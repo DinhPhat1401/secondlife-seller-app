@@ -51,8 +51,11 @@ class SellerReputationScreen extends ConsumerWidget {
 
                     const SizedBox(height: 20),
                     _buildCustomerReviewsSection(
+                      ref,
                       state.reviewSummary,
                       state.reviews,
+                      hasMoreReviews: state.hasMoreReviews,
+                      isLoadingMoreReviews: state.isLoadingMoreReviews,
                     ),
 
                     const SizedBox(height: 24),
@@ -421,9 +424,12 @@ class SellerReputationScreen extends ConsumerWidget {
   }
 
   Widget _buildCustomerReviewsSection(
+    WidgetRef ref,
     SellerReviewSummaryModel? summary,
-    List<SellerOrderReviewItemModel> reviews,
-  ) {
+    List<SellerOrderReviewItemModel> reviews, {
+    required bool hasMoreReviews,
+    required bool isLoadingMoreReviews,
+  }) {
     final avg = summary?.averageRating ?? 0.0;
     final total = summary?.totalReviews ?? reviews.length;
 
@@ -558,7 +564,7 @@ class SellerReputationScreen extends ConsumerWidget {
             ),
           ] else ...[
             const Divider(height: 22),
-            ...reviews.take(5).map((r) {
+            ...reviews.map((r) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Column(
@@ -643,6 +649,30 @@ class SellerReputationScreen extends ConsumerWidget {
                 ),
               );
             }),
+            if (hasMoreReviews) ...[
+              const SizedBox(height: 6),
+              Center(
+                child: OutlinedButton.icon(
+                  onPressed: isLoadingMoreReviews
+                      ? null
+                      : () => ref
+                            .read(reputationNotifierProvider.notifier)
+                            .loadMoreReviews(),
+                  icon: isLoadingMoreReviews
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more_rounded, size: 18),
+                  label: Text(
+                    isLoadingMoreReviews
+                        ? 'Đang tải thêm...'
+                        : 'Xem thêm đánh giá',
+                  ),
+                ),
+              ),
+            ],
           ],
         ],
       ),
