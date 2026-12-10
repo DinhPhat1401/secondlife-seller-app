@@ -30,12 +30,14 @@ class SlButton extends StatelessWidget {
 
     Widget childWidget;
     if (isLoading) {
-      childWidget = const SizedBox(
+      final spinnerColor =
+          type == SlButtonType.primary ? Colors.white : AppColors.primary;
+      childWidget = SizedBox(
         width: 22,
         height: 22,
         child: CircularProgressIndicator(
           strokeWidth: 2.2,
-          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+          valueColor: AlwaysStoppedAnimation<Color>(spinnerColor),
         ),
       );
     } else if (icon != null) {

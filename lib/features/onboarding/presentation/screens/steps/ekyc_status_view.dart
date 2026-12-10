@@ -203,7 +203,9 @@ class EkycStatusView extends ConsumerWidget {
               verification.reviewedAt != null
                   ? 'Cập nhật gần nhất'
                   : 'Thời gian gửi',
-              verification.reviewedAt ?? verification.submittedAt!,
+              _formatIsoTimestamp(
+                verification.reviewedAt ?? verification.submittedAt!,
+              ),
             ),
           ],
           if (verification.resubmissionCount > 0) ...[
@@ -250,6 +252,13 @@ class EkycStatusView extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  String _formatIsoTimestamp(String raw) {
+    final dt = DateTime.tryParse(raw)?.toLocal();
+    if (dt == null) return raw;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(dt.day)}/${two(dt.month)}/${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
   }
 
   Widget _buildInfoRow(String label, String value) {

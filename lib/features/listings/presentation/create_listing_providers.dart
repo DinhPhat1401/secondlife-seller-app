@@ -245,9 +245,16 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       clearVehicleCatalogError: true,
     );
     try {
+      var resolvedLat = latitude;
+      var resolvedLng = longitude;
+      if (resolvedLat == null || resolvedLng == null) {
+        final coords = await _repo.getPickupAddressCoordinates();
+        resolvedLat ??= coords?.latitude;
+        resolvedLng ??= coords?.longitude;
+      }
       final catalog = await _repo.getShippingVehicles(
-        latitude: latitude,
-        longitude: longitude,
+        latitude: resolvedLat,
+        longitude: resolvedLng,
       );
       if (!ref.mounted) return;
       state = state.copyWith(
@@ -630,6 +637,38 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         );
         return false;
       }
+      final minDim = state.vehicleCatalog?.minDimensionCm ?? 1;
+      if (state.shippingPackage.weightGrams < 1) {
+        state = state.copyWith(
+          errorMessage: 'Vui lòng nhập trọng lượng kiện hàng (≥ 1g)',
+        );
+        return false;
+      }
+      if (state.shippingPackage.lengthCm < minDim ||
+          state.shippingPackage.widthCm < minDim ||
+          state.shippingPackage.heightCm < minDim) {
+        state = state.copyWith(
+          errorMessage:
+              'Vui lòng nhập đủ Dài, Rộng, Cao kiện hàng (tối thiểu $minDim cm)',
+        );
+        return false;
+      }
+      if (state.isLengthLessThanWidth) {
+        state = state.copyWith(
+          errorMessage:
+              'Chiều dài phải lớn hơn hoặc bằng chiều rộng (Dài ≥ Rộng)',
+        );
+        return false;
+      }
+      if (state.vehicleCatalog != null &&
+          state.vehicleCatalog!.vehicles.isNotEmpty &&
+          state.fittingVehicles.isEmpty) {
+        state = state.copyWith(
+          errorMessage:
+              'Kích thước/trọng lượng kiện hàng vượt quá giới hạn phương tiện Lalamove hỗ trợ. Vui lòng kiểm tra lại.',
+        );
+        return false;
+      }
     }
 
     state = state.copyWith(isLoading: true, errorMessage: null);
@@ -688,10 +727,12 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         photos: state.photos,
         categoryId: state.categoryId,
         itemId: state.itemId,
-        itemCondition: state.condition.code,
         brand: state.brand.trim(),
-        model: state.model.trim(),
         mode: normalizedMode,
+        shippingWeight: state.shippingPackage.weightGrams,
+        shippingLength: state.shippingPackage.lengthCm,
+        shippingWidth: state.shippingPackage.widthCm,
+        shippingHeight: state.shippingPackage.heightCm,
       );
 
       final initialMessages = <AiChatMessageModel>[];
@@ -724,9 +765,10 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       );
 
       if (normalizedMode == 'ai') {
-        Future.microtask(
-          () => ref.read(creditNotifierProvider.notifier).loadInitialData(),
-        );
+        Future.microtask(() {
+          if (!ref.mounted) return;
+          ref.read(creditNotifierProvider.notifier).loadInitialData();
+        });
       }
       return true;
     } catch (e) {
@@ -797,11 +839,23 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         promptBuffer.write('Thời gian sử dụng: ${state.purchaseTimeNote}. ');
       }
     }
+    final pkg = state.shippingPackage;
+    if (pkg.weightGrams >= 1) {
+      final kgStr = formatParcelFromBaseInteger(pkg.weightGrams, 3);
+      promptBuffer.write(
+        'Trọng lượng kiện hàng thực tế: $kgStr kg (${pkg.weightGrams} g). ',
+      );
+    }
+    if (pkg.lengthCm >= 1 && pkg.widthCm >= 1 && pkg.heightCm >= 1) {
+      promptBuffer.write(
+        'Kích thước kiện hàng thực tế (Dài × Rộng × Cao): ${pkg.lengthCm} × ${pkg.widthCm} × ${pkg.heightCm} cm (${state.canDisassemble ? 'có thể tháo rời linh kiện khi đóng gói' : 'nguyên khối'}). ',
+      );
+    }
     if (extraNote != null && extraNote.isNotEmpty) {
       promptBuffer.write('$extraNote. ');
     }
     promptBuffer.write(
-      'Chỉ dùng dữ kiện đã cung cấp, giữ nguyên lỗi và vết trầy đã biết. Viết mô tả súc tích, kết câu trọn vẹn, không viết dở dang.',
+      'Chỉ dùng dữ kiện đã cung cấp, giữ nguyên lỗi và vết trầy đã biết. Nếu đã có trọng lượng và kích thước kiện hàng thực tế, hãy dùng đúng số đo Dài × Rộng × Cao bằng cm đó, tuyệt đối không viết thêm dòng kích thước ước lượng chung chung gây mâu thuẫn. Viết mô tả súc tích, kết câu trọn vẹn, không viết dở dang.',
     );
 
     state = state.copyWith(isLoading: true, errorMessage: null);
@@ -822,9 +876,10 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
             ? res.title!
             : state.title,
       );
-      Future.microtask(
-        () => ref.read(creditNotifierProvider.notifier).loadInitialData(),
-      );
+      Future.microtask(() {
+        if (!ref.mounted) return;
+        ref.read(creditNotifierProvider.notifier).loadInitialData();
+      });
       return true;
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
@@ -899,9 +954,10 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
         isLoading: false,
         title: title.isNotEmpty ? title : state.title,
       );
-      Future.microtask(
-        () => ref.read(creditNotifierProvider.notifier).loadInitialData(),
-      );
+      Future.microtask(() {
+        if (!ref.mounted) return;
+        ref.read(creditNotifierProvider.notifier).loadInitialData();
+      });
       return true;
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());

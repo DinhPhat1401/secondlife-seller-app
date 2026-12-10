@@ -31,6 +31,7 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
   final List<({String label, String code})> _statusTabs = const [
     (label: 'Tất cả', code: 'ALL'),
     (label: 'Đang bán', code: 'ACTIVE'),
+    (label: 'Tạm ngừng bán', code: 'INACTIVE'),
     (label: 'Chờ kiểm định', code: 'PENDING_INSPECTION'),
     (label: 'Sẵn sàng đăng bán', code: 'READY_TO_PUBLISH'),
     (label: 'Chờ duyệt', code: 'PENDING'),
@@ -74,6 +75,8 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
     switch (status) {
       case ListingStatus.active:
         return AppColors.active;
+      case ListingStatus.inactive:
+        return const Color(0xFFB45309);
       case ListingStatus.pendingInspection:
         return const Color(0xFF0E7490);
       case ListingStatus.readyToPublish:
@@ -96,6 +99,8 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
     switch (status) {
       case ListingStatus.active:
         return AppColors.successLight;
+      case ListingStatus.inactive:
+        return const Color(0xFFFEF3C7);
       case ListingStatus.pendingInspection:
         return const Color(0xFFECFEFF);
       case ListingStatus.readyToPublish:
@@ -120,6 +125,8 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
       switch (code) {
         case 'ACTIVE':
           return item.status == ListingStatus.active;
+        case 'INACTIVE':
+          return item.status == ListingStatus.inactive;
         case 'PENDING_INSPECTION':
           return item.status == ListingStatus.pendingInspection;
         case 'READY_TO_PUBLISH':
@@ -140,74 +147,24 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
     }).length;
   }
 
-  Future<void> _showUpdateShippingPackageDialog(
-    SellerListingItemModel item,
-  ) async {
-    final weightCtrl = TextEditingController(
-      text: (item.shippingWeight ?? 1000).toString(),
-    );
-    final lengthCtrl = TextEditingController(
-      text: (item.shippingLength ?? 30).toString(),
-    );
-    final widthCtrl = TextEditingController(
-      text: (item.shippingWidth ?? 20).toString(),
-    );
-    final heightCtrl = TextEditingController(
-      text: (item.shippingHeight ?? 20).toString(),
-    );
-
+  Future<void> _confirmToggleListingPaused(
+    SellerListingItemModel item, {
+    required bool paused,
+  }) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Cập Nhật Kích Thước Kiện Hàng',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        title: Text(
+          paused ? 'Tạm ngừng bán tin đăng' : 'Mở bán lại tin đăng',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: weightCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Khối lượng (gram) *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: lengthCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Chiều dài (cm) *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: widthCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Chiều rộng (cm) *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: heightCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Chiều cao (cm) *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
+          child: Text(
+            paused
+                ? 'Tin đăng "${item.title}" sẽ tạm ẩn khỏi sàn và người mua không thể đặt mua cho đến khi bạn mở bán lại.'
+                : 'Tin đăng "${item.title}" sẽ hiển thị trở lại trên sàn để người mua có thể xem và đặt mua.',
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
         ),
         actions: [
@@ -216,67 +173,86 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
             child: const Text('Hủy'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              'Lưu thay đổi',
-              style: TextStyle(color: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: paused
+                  ? const Color(0xFFD97706)
+                  : AppColors.primary,
+              foregroundColor: Colors.white,
             ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(paused ? 'Tạm ngừng bán' : 'Mở bán lại'),
           ),
         ],
       ),
     );
-
-    final weight = int.tryParse(weightCtrl.text.trim()) ?? 0;
-    final length = int.tryParse(lengthCtrl.text.trim()) ?? 0;
-    final width = int.tryParse(widthCtrl.text.trim()) ?? 0;
-    final height = int.tryParse(heightCtrl.text.trim()) ?? 0;
-    weightCtrl.dispose();
-    lengthCtrl.dispose();
-    widthCtrl.dispose();
-    heightCtrl.dispose();
-
     if (confirmed != true || !mounted) return;
-    if (weight <= 0 || length <= 0 || width <= 0 || height <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Vui lòng nhập đầy đủ khối lượng và kích thước hợp lệ (> 0).',
-          ),
-          backgroundColor: AppColors.warning,
-        ),
-      );
-      return;
-    }
-    if (length < width) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Chiều dài phải lớn hơn hoặc bằng chiều rộng (Dài ≥ Rộng).',
-          ),
-          backgroundColor: AppColors.warning,
-        ),
-      );
-      return;
-    }
-
     final ok = await ref
         .read(sellerListingsNotifierProvider.notifier)
-        .updateShippingPackage(
-          postId: item.id,
-          weightGrams: weight,
-          lengthCm: length,
-          widthCm: width,
-          heightCm: height,
-        );
+        .setListingPaused(item.id, paused: paused);
     if (!mounted) return;
+    final state = ref.read(sellerListingsNotifierProvider);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           ok
-              ? 'Đã cập nhật thông số kiện hàng thành công.'
-              : (ref.read(sellerListingsNotifierProvider).errorMessage ??
-                    'Không thể cập nhật thông số kiện hàng.'),
+              ? (state.actionSuccessMessage ??
+                    (paused
+                        ? 'Đã tạm ngừng bán tin đăng.'
+                        : 'Đã mở bán lại tin đăng.'))
+              : (state.errorMessage ??
+                    'Không thể cập nhật trạng thái tin đăng.'),
+        ),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+      ),
+    );
+  }
+
+  Future<void> _confirmCancelPendingInspection(
+    SellerListingItemModel item,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Hủy chờ kiểm định',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: SingleChildScrollView(
+          child: Text(
+            'Bạn có chắc chắn muốn hủy yêu cầu chờ kiểm định cho "${item.title}" không? Thao tác này chỉ áp dụng khi chưa thanh toán phí kiểm định.',
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Không'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hủy chờ kiểm định'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = await ref
+        .read(sellerListingsNotifierProvider.notifier)
+        .cancelPendingInspection(item.id);
+    if (!mounted) return;
+    final state = ref.read(sellerListingsNotifierProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? (state.actionSuccessMessage ??
+                    'Đã hủy chờ kiểm định thành công.')
+              : (state.errorMessage ?? 'Không thể hủy chờ kiểm định.'),
         ),
         backgroundColor: ok ? AppColors.success : AppColors.error,
       ),
@@ -848,11 +824,7 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
-                              item.itemCondition.code == 'LIKE_NEW'
-                                  ? 'Như mới'
-                                  : item.itemCondition.code == 'USED_GOOD'
-                                  ? 'Tốt'
-                                  : 'Khá',
+                              item.itemCondition.label,
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: AppColors.textSecondary,
@@ -949,32 +921,36 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
               children: [
                 // If Pending Pre-Listing Inspection
                 if (item.status == ListingStatus.pendingInspection)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0E7490),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
+                  Flexible(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0E7490),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        visualDensity: VisualDensity.compact,
                       ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    icon: const Icon(Icons.verified_user_outlined, size: 15),
-                    label: const Text(
-                      'Kiểm Định Trước Khi Đăng',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                      icon: const Icon(Icons.verified_user_outlined, size: 15),
+                      label: const Text(
+                        'Kiểm Định Trước Khi Đăng',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
+                      onPressed: () {
+                        showPreListingInspectionSheet(
+                          context,
+                          postId: item.id,
+                          postTitle: item.title,
+                          postPrice: item.price,
+                        );
+                      },
                     ),
-                    onPressed: () {
-                      showPreListingInspectionSheet(
-                        context,
-                        postId: item.id,
-                        postTitle: item.title,
-                        postPrice: item.price,
-                      );
-                    },
                   ),
                 if (item.status == ListingStatus.readyToPublish)
                   ElevatedButton.icon(
@@ -1134,8 +1110,12 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                       }
                     } else if (val == 'chat') {
                       context.push('/chats');
-                    } else if (val == 'shipping_package') {
-                      await _showUpdateShippingPackageDialog(item);
+                    } else if (val == 'pause') {
+                      await _confirmToggleListingPaused(item, paused: true);
+                    } else if (val == 'resume') {
+                      await _confirmToggleListingPaused(item, paused: false);
+                    } else if (val == 'cancel_pending_inspection') {
+                      await _confirmCancelPendingInspection(item);
                     } else if (val == 'reclassify_item') {
                       await _showReclassifyItemDialog(item);
                     } else if (val == 'edit') {
@@ -1150,6 +1130,54 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                   itemBuilder: (ctx) {
                     final actions = item.effectiveSellerActions;
                     return [
+                      if (item.status == ListingStatus.active)
+                        const PopupMenuItem(
+                          value: 'pause',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.pause_circle_outline,
+                                size: 18,
+                                color: Color(0xFFB45309),
+                              ),
+                              SizedBox(width: 10),
+                              Text('Tạm ngừng bán'),
+                            ],
+                          ),
+                        ),
+                      if (item.status == ListingStatus.inactive)
+                        const PopupMenuItem(
+                          value: 'resume',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.play_circle_outline,
+                                size: 18,
+                                color: AppColors.primary,
+                              ),
+                              SizedBox(width: 10),
+                              Text('Mở bán lại'),
+                            ],
+                          ),
+                        ),
+                      if (item.status == ListingStatus.pendingInspection)
+                        const PopupMenuItem(
+                          value: 'cancel_pending_inspection',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.cancel_outlined,
+                                size: 18,
+                                color: AppColors.error,
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Hủy chờ kiểm định',
+                                style: TextStyle(color: AppColors.error),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (actions.editContent)
                         const PopupMenuItem(
                           value: 'edit',
@@ -1162,21 +1190,6 @@ class _SellerListingsScreenState extends ConsumerState<SellerListingsScreen>
                               ),
                               SizedBox(width: 10),
                               Text('Chỉnh sửa tin đăng'),
-                            ],
-                          ),
-                        ),
-                      if (actions.updateShippingPackage)
-                        const PopupMenuItem(
-                          value: 'shipping_package',
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.inventory_2_outlined,
-                                size: 18,
-                                color: AppColors.textSecondary,
-                              ),
-                              SizedBox(width: 10),
-                              Text('Sửa kích thước kiện hàng'),
                             ],
                           ),
                         ),

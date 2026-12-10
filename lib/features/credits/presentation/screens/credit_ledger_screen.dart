@@ -100,7 +100,7 @@ class _CreditLedgerScreenState extends ConsumerState<CreditLedgerScreen> {
                                 if (item.createdAt.isNotEmpty) ...[
                                   const SizedBox(height: 2),
                                   Text(
-                                    item.createdAt,
+                                    _formatLedgerDate(item.createdAt),
                                     style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
                                   ),
                                 ],
@@ -121,5 +121,12 @@ class _CreditLedgerScreenState extends ConsumerState<CreditLedgerScreen> {
                   },
                 ),
     );
+  }
+
+  String _formatLedgerDate(String raw) {
+    final dt = DateTime.tryParse(raw)?.toLocal();
+    if (dt == null) return raw;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(dt.day)}/${two(dt.month)}/${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
   }
 }

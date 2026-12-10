@@ -100,20 +100,49 @@ class _AddressMapPickerScreenState extends ConsumerState<AddressMapPickerScreen>
       return;
     }
 
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) return;
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Vui lòng cấp quyền vị trí để xác định tọa độ hiện tại.'),
+              ),
+            );
+          }
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Quyền vị trí đã bị từ chối vĩnh viễn. Vui lòng bật trong Cài đặt.'),
+            ),
+          );
+        }
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
+      final newLoc = LatLng(pos.latitude, pos.longitude);
+
+      setState(() => _currentLocation = newLoc);
+      _mapController.move(newLoc, 16.0);
+      _lookupAddress(newLoc);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể lấy vị trí GPS lúc này. Vui lòng chọn trực tiếp trên bản đồ.'),
+          ),
+        );
+      }
     }
-
-    if (permission == LocationPermission.deniedForever) return;
-
-    final pos = await Geolocator.getCurrentPosition();
-    final newLoc = LatLng(pos.latitude, pos.longitude);
-
-    setState(() => _currentLocation = newLoc);
-    _mapController.move(newLoc, 16.0);
-    _lookupAddress(newLoc);
   }
 
   void _confirmSelection() {

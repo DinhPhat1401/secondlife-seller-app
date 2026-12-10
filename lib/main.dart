@@ -45,16 +45,29 @@ void main() async {
   );
 }
 
-class SecondLifeSellerApp extends ConsumerWidget {
+class SecondLifeSellerApp extends ConsumerStatefulWidget {
   const SecondLifeSellerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SecondLifeSellerApp> createState() =>
+      _SecondLifeSellerAppState();
+}
+
+class _SecondLifeSellerAppState extends ConsumerState<SecondLifeSellerApp> {
+  String? _connectedAccountId;
+  bool _hasConsumedInitialResume = false;
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
 
     final account = ref.watch(
       authNotifierProvider.select((s) => s.isAuthenticated ? s.user?.id : null),
     );
+    if (_connectedAccountId != account) {
+      _connectedAccountId = account;
+      _hasConsumedInitialResume = false;
+    }
     final container = ProviderScope.containerOf(context, listen: false);
     return RealtimeSession(
       account: account,
@@ -64,8 +77,20 @@ class SecondLifeSellerApp extends ConsumerWidget {
       },
       readToken: ref.read(secureStorageProvider).getAccessToken,
       refresh: (changes) async {
-        if (!ref.read(authNotifierProvider).isAuthenticated) return;
+        final authState = ref.read(authNotifierProvider);
+        if (!authState.isAuthenticated) return;
         final normalized = changes.map((c) => c.toUpperCase()).toSet();
+        // Skip the synthetic initial RESUME fired ~200ms after first WebSocket
+        // connect right after login so we don't double-fire all startup APIs.
+        if (!_hasConsumedInitialResume &&
+            normalized.length == 1 &&
+            normalized.contains('RESUME')) {
+          _hasConsumedInitialResume = true;
+          return;
+        }
+        if (normalized.contains('RESUME')) {
+          _hasConsumedInitialResume = true;
+        }
         bool needs(String kind) =>
             normalized.contains('RESUME') || normalized.contains(kind);
         final jobs = <Future<void>>[];
@@ -119,12 +144,16 @@ class SecondLifeSellerApp extends ConsumerWidget {
           jobs.add(ref.read(reputationNotifierProvider.notifier).refresh());
         }
         if (needs('EKYC') || needs('SELLER_VERIFICATION')) {
-          if (container.exists(onboardingNotifierProvider)) {
+          final isAlreadySeller =
+              ref.read(authNotifierProvider).user?.isSeller == true;
+          if (!isAlreadySeller && container.exists(onboardingNotifierProvider)) {
             jobs.add(ref.read(onboardingNotifierProvider.notifier).loadState());
           }
           if (normalized.contains('EKYC') ||
               normalized.contains('SELLER_VERIFICATION')) {
-            jobs.add(ref.read(authNotifierProvider.notifier).checkAuth());
+            jobs.add(
+              ref.read(authNotifierProvider.notifier).refreshUserSilently(),
+            );
           }
         }
         if (needs('LISTING')) {

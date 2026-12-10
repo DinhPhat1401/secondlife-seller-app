@@ -71,7 +71,7 @@ class SellerUserReportRepository {
     return url;
   }
 
-  /// POST /api/v1/reports/{reportId}/submissions — Seller defense & packaging proof
+  /// POST /api/v1/reports/{reportId}/responses — Seller defense & packaging proof
   Future<void> submitSellerDefense({
     required String reportId,
     required String message,
@@ -81,7 +81,7 @@ class SellerUserReportRepository {
       ApiEndpoints.reportSubmissions(reportId),
       data: {
         'requestId': const Uuid().v4(),
-        'message': message.trim(),
+        'description': message.trim(),
         'evidenceUrls': evidenceUrls,
       },
     );

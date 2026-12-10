@@ -118,6 +118,9 @@ class _SellerInspectionReturnFeeCardState
               ? 'Đang thu bù theo báo giá chuyến hoàn Lalamove.'
               : 'Chuyến hoàn trước đó đã hủy; phần đã thu sẽ được cấn trừ khi đặt lại hoặc khi quyết toán.');
 
+    final topUpCollected =
+        returnFee.returnTopUpCollected ?? widget.order.returnTopUpCollected ?? 0;
+
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(12),
@@ -234,6 +237,14 @@ class _SellerInspectionReturnFeeCardState
                       : 'Chờ xác nhận sau giao hàng',
                   const Color(0xFFB45309),
                 ),
+                if (topUpCollected > 0) ...[
+                  const SizedBox(height: 4),
+                  _buildMetricRow(
+                    'Đã thu bổ sung cước hoàn:',
+                    _currencyFormat.format(topUpCollected),
+                    const Color(0xFF047857),
+                  ),
+                ],
               ],
             ),
           ),
@@ -348,9 +359,11 @@ class _SellerInspectionReturnFeeCardState
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Flexible(
+        Expanded(
           child: Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
           ),
         ),
@@ -358,6 +371,8 @@ class _SellerInspectionReturnFeeCardState
         Flexible(
           child: Text(
             value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.right,
             style: TextStyle(
               fontSize: 11.5,

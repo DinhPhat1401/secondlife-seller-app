@@ -444,6 +444,7 @@ class SellerInspectionOrderModel {
   final double? travelDistanceKm;
   final double? travelFee;
   final double returnShippingReserveFee;
+  final double? returnTopUpCollected;
   final double atCenterTotalFee;
   final double? buyerCommitmentDeposit;
   final double? initialDepositPaid;
@@ -535,6 +536,7 @@ class SellerInspectionOrderModel {
     this.travelDistanceKm,
     this.travelFee,
     this.returnShippingReserveFee = 0.0,
+    this.returnTopUpCollected,
     this.atCenterTotalFee = 0.0,
     this.buyerCommitmentDeposit,
     this.initialDepositPaid,
@@ -674,6 +676,9 @@ class SellerInspectionOrderModel {
           ? _parseDouble(json['travelFee'])
           : null,
       returnShippingReserveFee: reserveFee,
+      returnTopUpCollected: json['returnTopUpCollected'] != null
+          ? _parseDouble(json['returnTopUpCollected'])
+          : null,
       atCenterTotalFee: centerTotal,
       buyerCommitmentDeposit: json['buyerCommitmentDeposit'] != null
           ? _parseDouble(json['buyerCommitmentDeposit'])
@@ -895,6 +900,7 @@ class InspectionReturnFeeModel {
   final double? reserveFee;
   final double? quotedFee;
   final double? actualFee;
+  final double? returnTopUpCollected;
   final InspectionReturnFeeShareModel buyer;
   final InspectionReturnFeeShareModel seller;
 
@@ -902,6 +908,7 @@ class InspectionReturnFeeModel {
     this.reserveFee,
     this.quotedFee,
     this.actualFee,
+    this.returnTopUpCollected,
     required this.buyer,
     required this.seller,
   });
@@ -909,6 +916,7 @@ class InspectionReturnFeeModel {
   bool get hasAnyAdjustment =>
       quotedFee != null ||
       actualFee != null ||
+      (returnTopUpCollected ?? 0) > 0 ||
       buyer.collected > 0 ||
       buyer.outstanding > 0 ||
       seller.collected > 0 ||
@@ -927,6 +935,8 @@ class InspectionReturnFeeModel {
       reserveFee: (payload['reserveFee'] as num?)?.toDouble(),
       quotedFee: (payload['quotedFee'] as num?)?.toDouble(),
       actualFee: (payload['actualFee'] as num?)?.toDouble(),
+      returnTopUpCollected: (payload['returnTopUpCollected'] as num?)
+          ?.toDouble(),
       buyer: InspectionReturnFeeShareModel.fromJson(
         Map<String, dynamic>.from(buyerRaw),
       ),

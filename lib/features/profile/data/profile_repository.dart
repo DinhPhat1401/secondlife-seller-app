@@ -85,12 +85,14 @@ class ProfileRepository {
   Future<bool> changePassword({
     required String currentPassword,
     required String newPassword,
+    String? confirmPassword,
   }) async {
     await client.post<Map<String, dynamic>>(
       ApiEndpoints.changePassword,
       data: {
         'currentPassword': currentPassword,
         'newPassword': newPassword,
+        'confirmPassword': confirmPassword ?? newPassword,
       },
     );
     return true;

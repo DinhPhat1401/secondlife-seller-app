@@ -479,7 +479,27 @@ class SlQrCode extends StatelessWidget {
     if (trimmed.isEmpty) {
       return SizedBox(width: size, height: size);
     }
-    final matrix = QrMatrix.encode(trimmed);
+    final QrMatrix matrix;
+    try {
+      matrix = QrMatrix.encode(trimmed);
+    } on ArgumentError {
+      return Container(
+        width: size,
+        height: size,
+        padding: const EdgeInsets.all(12),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Text(
+          'Mã QR quá dài để hiển thị',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+        ),
+      );
+    }
     return Container(
       width: size,
       height: size,
@@ -491,6 +511,7 @@ class SlQrCode extends StatelessWidget {
       ),
       child: CustomPaint(
         painter: _QrCodePainter(
+          data: trimmed,
           matrix: matrix,
           foregroundColor: foregroundColor,
           backgroundColor: backgroundColor,
@@ -501,11 +522,13 @@ class SlQrCode extends StatelessWidget {
 }
 
 class _QrCodePainter extends CustomPainter {
+  final String data;
   final QrMatrix matrix;
   final Color foregroundColor;
   final Color backgroundColor;
 
   _QrCodePainter({
+    required this.data,
     required this.matrix,
     required this.foregroundColor,
     required this.backgroundColor,
@@ -541,7 +564,8 @@ class _QrCodePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _QrCodePainter oldDelegate) {
-    return oldDelegate.matrix.size != matrix.size ||
+    return oldDelegate.data != data ||
+        oldDelegate.matrix.size != matrix.size ||
         oldDelegate.foregroundColor != foregroundColor ||
         oldDelegate.backgroundColor != backgroundColor;
   }

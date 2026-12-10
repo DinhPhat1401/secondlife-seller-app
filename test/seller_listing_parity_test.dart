@@ -67,14 +67,20 @@ class _ParityFakePostRepository extends PostRepository {
   }
 
   @override
+  Future<({double latitude, double longitude})?>
+      getPickupAddressCoordinates() async => null;
+
+  @override
   Future<PostInitResponseModel> initPost({
     required List<File> photos,
     String? categoryId,
     String? itemId,
     String? brand,
-    String? model,
-    String? itemCondition,
     String? mode,
+    int? shippingWeight,
+    int? shippingLength,
+    int? shippingWidth,
+    int? shippingHeight,
   }) async {
     calls.add('initPost');
     lastInitMode = mode;

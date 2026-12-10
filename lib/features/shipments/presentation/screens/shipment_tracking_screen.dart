@@ -38,6 +38,8 @@ class _ShipmentTrackingScreenState
   bool _isSyncingManual = false;
   bool _isCancelling = false;
   ShipmentTrackingBundle? _lastLoadedBundle;
+  final MapController _mapController = MapController();
+  LatLng? _lastMapCenter;
 
   final _currencyFormat = NumberFormat.currency(
     locale: 'vi_VN',
@@ -55,6 +57,7 @@ class _ShipmentTrackingScreenState
   @override
   void dispose() {
     _autoRefreshTimer?.cancel();
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -692,7 +695,7 @@ class _ShipmentTrackingScreenState
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    t.getReturnReserveMessage(t.quotedFee),
+                    t.getReturnReserveMessage(null),
                     style: const TextStyle(
                       fontSize: 11.5,
                       color: Color(0xFF9A3412),
@@ -1254,25 +1257,37 @@ class _ShipmentTrackingScreenState
           ),
           SizedBox(
             height: 200,
-            child: FlutterMap(
-              options: MapOptions(
-                initialCenter: point,
-                initialZoom: 15,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.secondlife.partner',
-                ),
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: point,
-                      width: 40,
-                      height: 40,
-                      child: Container(
-                        decoration: BoxDecoration(
+            child: Builder(
+              builder: (_) {
+                if (_lastMapCenter != point) {
+                  _lastMapCenter = point;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    try {
+                      _mapController.move(point, 15);
+                    } catch (_) {}
+                  });
+                }
+                return FlutterMap(
+                  mapController: _mapController,
+                  options: MapOptions(
+                    initialCenter: point,
+                    initialZoom: 15,
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.secondlife.partner',
+                    ),
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: point,
+                          width: 40,
+                          height: 40,
+                          child: Container(
+                            decoration: BoxDecoration(
                           color: const Color(0xFFEA580C),
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 2.5),
@@ -1293,7 +1308,9 @@ class _ShipmentTrackingScreenState
                     ),
                   ],
                 ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -1498,8 +1515,8 @@ class _ShipmentTrackingScreenState
               final isDone =
                   currentStep > step || (isCurrent && completeCurrent);
 
-              return SizedBox(
-                width: 68,
+              return Expanded(
+                flex: 2,
                 child: Column(
                   children: [
                     Container(

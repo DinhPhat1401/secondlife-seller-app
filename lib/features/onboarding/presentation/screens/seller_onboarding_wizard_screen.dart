@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/features/auth/presentation/auth_providers.dart';
 import 'package:secondlife_app_seller/features/onboarding/domain/seller_verification_model.dart';
@@ -106,18 +105,17 @@ class _SellerOnboardingWizardScreenState
         backgroundColor: AppColors.background,
         appBar: AppBar(
           title: const Text('Định danh Người bán'),
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new_rounded),
-            onPressed: () {
-              if (state.step > 0 && state.step < 3) {
-                ref
-                    .read(onboardingNotifierProvider.notifier)
-                    .goToStep(state.step - 1);
-              } else {
-                context.go('/dashboard');
-              }
-            },
-          ),
+          automaticallyImplyLeading: false,
+          leading: state.step > 0 && state.step < 3
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                  onPressed: () {
+                    ref
+                        .read(onboardingNotifierProvider.notifier)
+                        .goToStep(state.step - 1);
+                  },
+                )
+              : null,
           actions: [
             IconButton(
               icon: const Icon(Icons.refresh),
@@ -125,6 +123,37 @@ class _SellerOnboardingWizardScreenState
               onPressed: () {
                 ref.read(onboardingNotifierProvider.notifier).loadState();
                 _checkPendingPolicies(force: true);
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout_rounded),
+              tooltip: 'Đăng xuất',
+              onPressed: () async {
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Đăng xuất tài khoản?'),
+                    content: const Text(
+                      'Bạn có thể đăng nhập lại sau để tiếp tục hoàn tất hồ sơ định danh Người bán.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Hủy'),
+                      ),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.error,
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Đăng xuất'),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed == true && mounted) {
+                  await ref.read(authNotifierProvider.notifier).logout();
+                }
               },
             ),
           ],

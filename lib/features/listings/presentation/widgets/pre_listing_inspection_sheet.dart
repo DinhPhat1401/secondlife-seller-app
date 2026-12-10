@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../orders/domain/order_models.dart';
 import '../../../orders/presentation/order_providers.dart';
 import '../../domain/post_models.dart';
 import '../create_listing_providers.dart';
@@ -59,7 +60,51 @@ class _PreListingInspectionSheetState
   bool _submitting = false;
   String? _createdOrderId;
   bool _feePaid = false;
+  bool _restarting = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (!mounted) return;
+      final state = ref.read(orderListNotifierProvider);
+      if (state.inspectionOrders.isEmpty && !state.isLoading) {
+        ref.read(orderListNotifierProvider.notifier).loadOrders();
+      }
+    });
+  }
+
+  SellerInspectionOrderModel? _findRestartablePreListingOrder(
+    List<SellerInspectionOrderModel> orders,
+  ) {
+    final matches = orders
+        .where((o) => o.postId == widget.postId && o.isPreListing)
+        .toList();
+    if (matches.isEmpty) return null;
+    matches.sort((a, b) {
+      final at = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bt = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bt.compareTo(at);
+    });
+    final latest = matches.first;
+    final st = latest.status.trim().toUpperCase();
+    if (st == 'PAYMENT_EXPIRED' || st == 'CANCELLED' || st == 'CANCELED') {
+      return latest;
+    }
+    return null;
+  }
+
+  void _resetForRestart() {
+    setState(() {
+      _restarting = true;
+      _quote = null;
+      _createdOrderId = null;
+      _feePaid = false;
+      _consentZin = false;
+      _error = null;
+    });
+  }
 
   Future<void> _fetchQuote() async {
     setState(() {
@@ -164,6 +209,13 @@ class _PreListingInspectionSheetState
 
   @override
   Widget build(BuildContext context) {
+    final inspectionOrders = ref.watch(
+      orderListNotifierProvider.select((s) => s.inspectionOrders),
+    );
+    final restartableOrder = !_restarting && _createdOrderId == null
+        ? _findRestartablePreListingOrder(inspectionOrders)
+        : null;
+
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -260,7 +312,80 @@ class _PreListingInspectionSheetState
                   const SizedBox(height: 12),
                 ],
 
-                if (_createdOrderId == null) ...[
+                if (restartableOrder != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningLight,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.info_outline_rounded,
+                              color: Color(0xFFB45309),
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    restartableOrder.status
+                                                .trim()
+                                                .toUpperCase() ==
+                                            'PAYMENT_EXPIRED'
+                                        ? 'Đơn kiểm định trước đó đã hết hạn thanh toán'
+                                        : 'Đơn kiểm định trước đó đã bị hủy',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF92400E),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'Bạn có thể thực hiện lại quy trình kiểm định trước khi đăng bằng cách chọn lại hình thức, lấy báo giá mới và xác nhận đơn mới.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF78350F),
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: _resetForRestart,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text(
+                            'Thực hiện lại',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (_createdOrderId == null) ...[
                   const Text(
                     '1. Chọn hình thức kiểm định',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -322,7 +447,7 @@ class _PreListingInspectionSheetState
                               child: Text(
                                 _quote!.inspectionCenterName?.isNotEmpty == true
                                     ? 'Trung tâm theo báo giá: ${_quote!.inspectionCenterName}'
-                                    : 'Trung tâm theo báo giá: ${_quote!.inspectionCenterId ?? 'Chưa có thông tin'}',
+                                    : 'Trung tâm theo báo giá: Trung tâm kiểm định SecondLife',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -350,19 +475,25 @@ class _PreListingInspectionSheetState
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text(
-                                'Tổng phí cần thanh toán',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
+                              const Expanded(
+                                child: Text(
+                                  'Tổng phí cần thanh toán',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ),
-                              Text(
-                                _currency.format(_quote!.totalFee),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 15,
-                                  color: AppColors.primary,
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  _currency.format(_quote!.totalFee),
+                                  textAlign: TextAlign.end,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: AppColors.primary,
+                                  ),
                                 ),
                               ),
                             ],
@@ -576,13 +707,16 @@ class _PreListingInspectionSheetState
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary,
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             _currency.format(amount),
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),

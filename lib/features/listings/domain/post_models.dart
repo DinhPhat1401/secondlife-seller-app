@@ -1,4 +1,9 @@
 enum ApplianceCondition {
+  brandNew(
+    'NEW',
+    'Mới 100% (chưa sử dụng)',
+    'Nguyên hộp, chưa qua sử dụng, còn đầy đủ tem mác và phụ kiện.',
+  ),
   likeNew(
     'LIKE_NEW',
     'Như mới (Rất ít dùng, đầy đủ phụ kiện)',
@@ -23,6 +28,8 @@ enum ApplianceCondition {
 
   static ApplianceCondition fromCode(String? code) {
     switch (code?.toUpperCase()) {
+      case 'NEW':
+        return ApplianceCondition.brandNew;
       case 'LIKE_NEW':
         return ApplianceCondition.likeNew;
       case 'USED_FAIR':
@@ -667,6 +674,7 @@ enum ListingStatus {
   readyToPublish('READY_TO_PUBLISH', 'Sẵn sàng đăng bán'),
   pending('PENDING', 'Chờ duyệt'),
   active('ACTIVE', 'Đang bán'),
+  inactive('INACTIVE', 'Đang tạm ngừng bán'),
   reserved('RESERVED', 'Đang giữ chỗ'),
   sold('SOLD', 'Đã bán'),
   rejected('REJECTED', 'Bị từ chối'),
@@ -700,6 +708,8 @@ enum ListingStatus {
         return ListingStatus.rejected;
       case 'HIDDEN':
         return ListingStatus.hidden;
+      case 'INACTIVE':
+        return ListingStatus.inactive;
       case 'ACTIVE':
         return ListingStatus.active;
       default:

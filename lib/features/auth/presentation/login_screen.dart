@@ -367,7 +367,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ],
         );
       },
-    );
+    ).whenComplete(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        controller.dispose();
+      });
+    });
   }
 
   @override

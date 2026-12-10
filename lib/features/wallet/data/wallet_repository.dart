@@ -57,18 +57,24 @@ class WalletRepository {
     List<dynamic> list = [];
     bool hasMore = false;
     if (data != null) {
-      if (data['content'] is List) {
-        list = data['content'] as List;
+      final dynamic inner = data['data'] is Map ? data['data'] : data;
+      if (inner is Map) {
+        if (inner['content'] is List) {
+          list = inner['content'] as List;
+        } else if (inner['items'] is List) {
+          list = inner['items'] as List;
+        } else if (inner['data'] is List) {
+          list = inner['data'] as List;
+        }
+        if (inner['last'] is bool) {
+          hasMore = inner['last'] == false;
+        } else if (inner['totalPages'] is num) {
+          hasMore = (page + 1) < (inner['totalPages'] as num).toInt();
+        } else {
+          hasMore = list.length >= size;
+        }
       } else if (data['data'] is List) {
         list = data['data'] as List;
-      } else if (data['items'] is List) {
-        list = data['items'] as List;
-      }
-      if (data['last'] is bool) {
-        hasMore = data['last'] == false;
-      } else if (data['totalPages'] is num) {
-        hasMore = (page + 1) < (data['totalPages'] as num).toInt();
-      } else {
         hasMore = list.length >= size;
       }
     }
@@ -93,12 +99,17 @@ class WalletRepository {
     final data = response.data;
     List<dynamic> list = [];
     if (data != null) {
-      if (data['content'] is List) {
-        list = data['content'] as List;
+      final dynamic inner = data['data'] is Map ? data['data'] : data;
+      if (inner is Map) {
+        if (inner['content'] is List) {
+          list = inner['content'] as List;
+        } else if (inner['items'] is List) {
+          list = inner['items'] as List;
+        } else if (inner['data'] is List) {
+          list = inner['data'] as List;
+        }
       } else if (data['data'] is List) {
         list = data['data'] as List;
-      } else if (data['items'] is List) {
-        list = data['items'] as List;
       }
     }
     final items = list
@@ -339,7 +350,9 @@ class WalletRepository {
     );
     final data = response.data;
     final result = data?['data'] ?? data;
-    return result is Map && result['id'] == id && result['status'] == 'COMPLETED';
+    return result is Map &&
+        result['id']?.toString() == id &&
+        result['status']?.toString().toUpperCase() == 'COMPLETED';
   }
 
   Future<Map<String, dynamic>> createDepositRequest(double amount) async {

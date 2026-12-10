@@ -99,7 +99,11 @@ class OrderListNotifier extends Notifier<OrderListState> {
   @override
   OrderListState build() {
     ref.onDispose(() => _readGeneration++);
-    final userId = ref.watch(authNotifierProvider.select((s) => s.user?.id));
+    final userId = ref.watch(
+      authNotifierProvider.select(
+        (s) => s.isAuthenticated && s.user?.isSeller == true ? s.user?.id : null,
+      ),
+    );
     if (userId != null && userId.isNotEmpty) {
       Future.microtask(() => loadOrders());
       return const OrderListState(isLoading: true);

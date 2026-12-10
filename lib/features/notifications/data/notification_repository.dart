@@ -28,12 +28,17 @@ class NotificationRepository {
     final data = response.data;
     List<dynamic> list = [];
     if (data != null) {
-      if (data['content'] is List) {
-        list = data['content'] as List;
+      final dynamic inner = data['data'] is Map ? data['data'] : data;
+      if (inner is Map) {
+        if (inner['content'] is List) {
+          list = inner['content'] as List;
+        } else if (inner['items'] is List) {
+          list = inner['items'] as List;
+        } else if (inner['data'] is List) {
+          list = inner['data'] as List;
+        }
       } else if (data['data'] is List) {
         list = data['data'] as List;
-      } else if (data['items'] is List) {
-        list = data['items'] as List;
       }
     }
     return list
@@ -44,8 +49,17 @@ class NotificationRepository {
   Future<int> getUnreadCount() async {
     final response = await client.get<Map<String, dynamic>>(ApiEndpoints.notificationsUnreadCount);
     final data = response.data;
-    if (data != null && data['unreadCount'] is num) {
-      return (data['unreadCount'] as num).toInt();
+    if (data != null) {
+      if (data['unreadCount'] is num) {
+        return (data['unreadCount'] as num).toInt();
+      }
+      final inner = data['data'];
+      if (inner is Map && inner['unreadCount'] is num) {
+        return (inner['unreadCount'] as num).toInt();
+      }
+      if (inner is num) {
+        return inner.toInt();
+      }
     }
     return 0;
   }

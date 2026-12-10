@@ -544,9 +544,11 @@ class _BuyCreditsScreenState extends ConsumerState<BuyCreditsScreen>
         children: [
           Icon(icon, size: 14, color: AppColors.primary),
           const SizedBox(width: 8),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+            ),
           ),
         ],
       ),

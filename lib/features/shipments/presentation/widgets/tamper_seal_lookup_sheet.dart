@@ -351,9 +351,11 @@ class _TamperSealLookupSheetState extends State<TamperSealLookupSheet> {
                                   children: [
                                     const Icon(Icons.location_on, size: 12, color: AppColors.primary),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      'Vị trí GPS: ${log.latitude!.toStringAsFixed(4)}, ${log.longitude!.toStringAsFixed(4)}',
-                                      style: const TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w500),
+                                    Expanded(
+                                      child: Text(
+                                        'Vị trí GPS: ${log.latitude!.toStringAsFixed(4)}, ${log.longitude!.toStringAsFixed(4)}',
+                                        style: const TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w500),
+                                      ),
                                     ),
                                   ],
                                 ),

@@ -282,12 +282,14 @@ class _EmailVerifyStepState extends ConsumerState<EmailVerifyStep> {
                         color: AppColors.textMuted,
                       ),
                       const SizedBox(width: 5),
-                      Text(
-                        'Mã có hiệu lực đến $expiryLabel (giờ Việt Nam)',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
+                      Flexible(
+                        child: Text(
+                          'Mã có hiệu lực đến $expiryLabel (giờ Việt Nam)',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ),
                     ],

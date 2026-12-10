@@ -46,10 +46,11 @@ class _EditListingDraftScreenState
             (rawStatus == 'DRAFT' || rawStatus == 'REJECTED'));
     if (!canEditContent) {
       if (!mounted) return;
+      final statusLabel = ListingStatus.fromCode(rawStatus).label;
       setState(() {
         _openingWizard = false;
         _openErrorMessage =
-            'Bài đăng đã khóa chỉnh sửa nội dung (trạng thái: $rawStatus). Bạn chỉ có thể cập nhật kích thước kiện hàng hoặc phân loại thiết bị từ danh sách tin đăng.';
+            'Bài đăng đã khóa chỉnh sửa nội dung (trạng thái: $statusLabel). Bạn chỉ có thể cập nhật kích thước kiện hàng hoặc phân loại thiết bị từ danh sách tin đăng.';
       });
       return;
     }

@@ -271,6 +271,7 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
                   image: DecorationImage(
                     image: NetworkImage(room.postImageUrl!),
                     fit: BoxFit.cover,
+                    onError: (_, _) {},
                   ),
                 ),
               ),

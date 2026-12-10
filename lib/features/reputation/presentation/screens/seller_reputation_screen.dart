@@ -232,7 +232,7 @@ class SellerReputationScreen extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(
                   rep.warningCode != null
-                      ? 'Mã vi phạm: ${rep.warningCode}. Vui lòng liên hệ CSKH hoặc cải thiện tỷ lệ hoàn tất đơn để gỡ bỏ hạn chế.'
+                      ? '${_formatWarningCode(rep.warningCode!)}. Vui lòng liên hệ CSKH hoặc cải thiện tỷ lệ hoàn tất đơn để gỡ bỏ hạn chế.'
                       : 'Điểm uy tín dưới ngưỡng tiêu chuẩn khiến quyền lợi đăng tin và nhận tiền bị hạn chế tạm thời.',
                   style: const TextStyle(fontSize: 11, color: AppColors.textPrimary, height: 1.35),
                 ),
@@ -242,6 +242,21 @@ class SellerReputationScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  String _formatWarningCode(String code) {
+    switch (code.trim().toUpperCase()) {
+      case 'SELLING_RESTRICTED':
+        return 'Tài khoản đang bị hạn chế quyền bán hàng';
+      case 'SERIOUS_VIOLATION_HISTORY':
+        return 'Phát hiện lịch sử vi phạm nghiêm trọng';
+      case 'ORDER_CONFIRMATION_VIOLATION':
+        return 'Cảnh báo vi phạm thời hạn xác nhận đơn hàng (24h/48h)';
+      case 'CONFIRMED_VIOLATION_HISTORY':
+        return 'Cảnh báo lịch sử vi phạm đã xác nhận';
+      default:
+        return 'Cảnh báo vi phạm uy tín người bán';
+    }
   }
 
   Widget _buildMetricsGrid(SellerReputationModel rep) {

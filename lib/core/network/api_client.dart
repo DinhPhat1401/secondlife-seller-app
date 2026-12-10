@@ -98,7 +98,23 @@ class ApiClient {
     }
   }
 
+  Future<String?>? _inFlightRefresh;
+
   Future<String?> refreshAccessToken() async {
+    final existing = _inFlightRefresh;
+    if (existing != null) return existing;
+    final future = _performRefreshAccessToken();
+    _inFlightRefresh = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightRefresh, future)) {
+        _inFlightRefresh = null;
+      }
+    }
+  }
+
+  Future<String?> _performRefreshAccessToken() async {
     final refreshToken = await storage.getRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
       await storage.clearAuth();

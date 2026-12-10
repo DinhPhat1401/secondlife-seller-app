@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
+import 'package:secondlife_app_seller/shared/widgets/sl_text_field.dart';
 import 'package:secondlife_app_seller/features/catalog/domain/catalog_models.dart';
 import 'package:secondlife_app_seller/features/catalog/presentation/catalog_providers.dart';
 import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
@@ -30,9 +31,29 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
   final _purchasePriceController = TextEditingController();
   final _purchaseTimeNoteController = TextEditingController();
   final _productSearchController = TextEditingController();
+  final _weightController = TextEditingController();
+  final _lengthController = TextEditingController();
+  final _widthController = TextEditingController();
+  final _heightController = TextEditingController();
+  String _weightUnit = 'g';
+  String _dimensionUnit = 'cm';
   List<({CategoryModel category, ItemModel item})> _productMatches = [];
   bool _isSearchingProducts = false;
   int _productSearchToken = 0;
+
+  final List<Map<String, dynamic>> _packagePresets = [
+    {'name': 'Nồi chiên / Nồi cơm', 'w': 3000, 'l': 30, 'wid': 30, 'h': 35},
+    {'name': 'Lò vi sóng', 'w': 12000, 'l': 50, 'wid': 40, 'h': 35},
+    {'name': 'Quạt cây đứng', 'w': 5000, 'l': 45, 'wid': 45, 'h': 85},
+    {'name': 'Máy hút bụi', 'w': 4000, 'l': 40, 'wid': 30, 'h': 30},
+    {
+      'name': 'Máy giặt / Tủ lạnh mini',
+      'w': 28000,
+      'l': 60,
+      'wid': 60,
+      'h': 85,
+    },
+  ];
 
   final List<String> _popularBrands = [
     'Panasonic',
@@ -62,6 +83,25 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
       _purchasePriceController.text = _formatVnd(initialPrice.toInt());
     }
     _purchaseTimeNoteController.text = state.purchaseTimeNote;
+    final pkg = state.shippingPackage;
+    _weightUnit = state.packageWeightUnit;
+    _dimensionUnit = state.packageDimensionUnit;
+    _weightController.text = _formatInput(
+      pkg.weightGrams / (_weightUnit == 'kg' ? 1000 : 1),
+      _weightUnit == 'kg' ? 3 : 0,
+    );
+    _lengthController.text = _formatInput(
+      pkg.lengthCm / (_dimensionUnit == 'm' ? 100 : 1),
+      _dimensionUnit == 'm' ? 2 : 0,
+    );
+    _widthController.text = _formatInput(
+      pkg.widthCm / (_dimensionUnit == 'm' ? 100 : 1),
+      _dimensionUnit == 'm' ? 2 : 0,
+    );
+    _heightController.text = _formatInput(
+      pkg.heightCm / (_dimensionUnit == 'm' ? 100 : 1),
+      _dimensionUnit == 'm' ? 2 : 0,
+    );
     final selectedItemId = state.itemId;
     if (selectedItemId != null && selectedItemId.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -76,8 +116,145 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
     _purchasePriceController.dispose();
     _purchaseTimeNoteController.dispose();
     _productSearchController.dispose();
+    _weightController.dispose();
+    _lengthController.dispose();
+    _widthController.dispose();
+    _heightController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _syncPackage() {
+    final w =
+        parseParcelBaseInteger(
+          _weightController.text,
+          _weightUnit == 'kg' ? 3 : 0,
+        ) ??
+        0;
+    final dimDecimals = _dimensionUnit == 'm' ? 2 : 0;
+    final l = parseParcelBaseInteger(_lengthController.text, dimDecimals) ?? 0;
+    final wid = parseParcelBaseInteger(_widthController.text, dimDecimals) ?? 0;
+    final h = parseParcelBaseInteger(_heightController.text, dimDecimals) ?? 0;
+
+    ref
+        .read(createListingNotifierProvider.notifier)
+        .setShippingPackage(
+          ShippingPackageModel(
+            weightGrams: w,
+            lengthCm: l,
+            widthCm: wid,
+            heightCm: h,
+          ),
+        );
+  }
+
+  void _applyPreset(Map<String, dynamic> p) {
+    final weightGrams = p['w'] as int;
+    final lengthCm = p['l'] as int;
+    final widthCm = p['wid'] as int;
+    final heightCm = p['h'] as int;
+    setState(() {
+      _weightController.text = _formatInput(
+        weightGrams / (_weightUnit == 'kg' ? 1000 : 1),
+        _weightUnit == 'kg' ? 3 : 0,
+      );
+      final factor = _dimensionUnit == 'm' ? 100 : 1;
+      final digits = _dimensionUnit == 'm' ? 2 : 0;
+      _lengthController.text = _formatInput(lengthCm / factor, digits);
+      _widthController.text = _formatInput(widthCm / factor, digits);
+      _heightController.text = _formatInput(heightCm / factor, digits);
+    });
+    _syncPackage();
+  }
+
+  String _formatInput(double value, int decimalPlaces) {
+    if (decimalPlaces == 0) return value.round().toString();
+    return value
+        .toStringAsFixed(decimalPlaces)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
+
+  String _convertUnitText(
+    String text,
+    int oldUnitsPerBase,
+    int newUnitsPerBase,
+    int decimalPlaces,
+  ) {
+    final value = double.tryParse(text.trim().replaceAll(',', '.'));
+    if (value == null) return text;
+    return _formatInput(
+      value * oldUnitsPerBase / newUnitsPerBase,
+      decimalPlaces,
+    );
+  }
+
+  void _changeWeightUnit(String unit) {
+    if (unit == _weightUnit) return;
+    setState(() {
+      _weightController.text = _convertUnitText(
+        _weightController.text,
+        _weightUnit == 'kg' ? 1000 : 1,
+        unit == 'kg' ? 1000 : 1,
+        unit == 'kg' ? 3 : 0,
+      );
+      _weightUnit = unit;
+    });
+    ref
+        .read(createListingNotifierProvider.notifier)
+        .setPackageUnits(weightUnit: unit);
+    _syncPackage();
+  }
+
+  void _changeDimensionUnit(String unit) {
+    if (unit == _dimensionUnit) return;
+    setState(() {
+      final oldFactor = _dimensionUnit == 'm' ? 100 : 1;
+      final newFactor = unit == 'm' ? 100 : 1;
+      final decimalPlaces = unit == 'm' ? 2 : 0;
+      _lengthController.text = _convertUnitText(
+        _lengthController.text,
+        oldFactor,
+        newFactor,
+        decimalPlaces,
+      );
+      _widthController.text = _convertUnitText(
+        _widthController.text,
+        oldFactor,
+        newFactor,
+        decimalPlaces,
+      );
+      _heightController.text = _convertUnitText(
+        _heightController.text,
+        oldFactor,
+        newFactor,
+        decimalPlaces,
+      );
+      _dimensionUnit = unit;
+    });
+    ref
+        .read(createListingNotifierProvider.notifier)
+        .setPackageUnits(dimensionUnit: unit);
+    _syncPackage();
+  }
+
+  Widget _unitPicker({
+    required String value,
+    required List<String> units,
+    required ValueChanged<String> onChanged,
+  }) {
+    return DropdownButtonHideUnderline(
+      child: DropdownButton<String>(
+        value: value,
+        isDense: true,
+        items: units
+            .map((unit) => DropdownMenuItem(value: unit, child: Text(unit)))
+            .toList(),
+        onChanged: (unit) {
+          if (unit != null) onChanged(unit);
+        },
+      ),
+    );
   }
 
   Future<void> _restoreProductSearch(String itemId) async {
@@ -308,6 +485,55 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
       );
       return false;
     }
+    final latestState = ref.read(createListingNotifierProvider);
+    final pkg = latestState.shippingPackage;
+    final minDim = latestState.vehicleCatalog?.minDimensionCm ?? 1;
+    if (pkg.weightGrams < 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vui lòng nhập trọng lượng kiện hàng (≥ 1g).'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    if (pkg.lengthCm < minDim ||
+        pkg.widthCm < minDim ||
+        pkg.heightCm < minDim) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Vui lòng nhập đủ Dài, Rộng, Cao kiện hàng (tối thiểu $minDim cm).',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    if (latestState.isLengthLessThanWidth) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Chiều dài phải lớn hơn hoặc bằng chiều rộng (Dài ≥ Rộng).',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+    if (latestState.vehicleCatalog != null &&
+        latestState.vehicleCatalog!.vehicles.isNotEmpty &&
+        latestState.fittingVehicles.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Kích thước/trọng lượng kiện hàng vượt quá giới hạn phương tiện Lalamove hỗ trợ.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
     return true;
   }
 
@@ -341,6 +567,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
     ref
         .read(createListingNotifierProvider.notifier)
         .setPurchaseTimeNote(_purchaseTimeNoteController.text.trim());
+    _syncPackage();
   }
 
   int _parseVnd(String value) =>
@@ -1298,7 +1525,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: _productMatches.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final result = _productMatches[index];
                         return ListTile(
@@ -1325,20 +1552,22 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                     ),
                   ),
                 const Divider(height: 24),
-                Row(
-                  children: const [
+                const Row(
+                  children: [
                     Icon(
                       Icons.category_outlined,
                       size: 18,
                       color: AppColors.primary,
                     ),
                     SizedBox(width: 8),
-                    Text(
-                      'Danh Mục Thiết Bị Gia Dụng *',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: AppColors.textPrimary,
+                    Expanded(
+                      child: Text(
+                        'Danh Mục Thiết Bị Gia Dụng *',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -1538,20 +1767,22 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: const [
+                const Row(
+                  children: [
                     Icon(
                       Icons.branding_watermark_outlined,
                       size: 18,
                       color: AppColors.primary,
                     ),
                     SizedBox(width: 8),
-                    Text(
-                      'Thương Hiệu & Dòng Máy *',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: AppColors.textPrimary,
+                    Expanded(
+                      child: Text(
+                        'Thương Hiệu & Dòng Máy *',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -1645,7 +1876,7 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
           ),
           const SizedBox(height: 16),
 
-          // Condition Grade Card
+          // Shipping Package Card (Lalamove)
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -1656,89 +1887,258 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: const [
+                const Row(
+                  children: [
                     Icon(
-                      Icons.verified_outlined,
+                      Icons.local_shipping_outlined,
                       size: 18,
                       color: AppColors.primary,
                     ),
                     SizedBox(width: 8),
-                    Text(
-                      'Tình Trạng Thiết Bị Thực Tế *',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: AppColors.textPrimary,
+                    Expanded(
+                      child: Text(
+                        'Thông Số Đóng Gói Kiện Hàng (Bắt buộc) *',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Hệ thống tự động liên kết cước phí vận chuyển Lalamove dựa trên trọng lượng và kích thước kiện hàng này.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Chọn Nhanh Gói Chuẩn:',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: _packagePresets.map((p) {
+                    return ActionChip(
+                      label: Text(
+                        p['name'] as String,
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                      backgroundColor: AppColors.surface,
+                      side: const BorderSide(color: AppColors.border),
+                      onPressed: () => _applyPreset(p),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Flexible(
+                            child: Text(
+                              'Đơn vị khối lượng',
+                              style: TextStyle(fontSize: 11),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          _unitPicker(
+                            value: _weightUnit,
+                            units: const ['g', 'kg'],
+                            onChanged: _changeWeightUnit,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Flexible(
+                            child: Text(
+                              'Đơn vị kích thước',
+                              style: TextStyle(fontSize: 11),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          _unitPicker(
+                            value: _dimensionUnit,
+                            units: const ['cm', 'm'],
+                            onChanged: _changeDimensionUnit,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SlTextField(
+                        label: 'Trọng lượng ($_weightUnit) *',
+                        hint: _weightUnit == 'kg' ? 'VD: 3.5' : 'VD: 3500',
+                        controller: _weightController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => _syncPackage(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SlTextField(
+                        label: 'Chiều dài ($_dimensionUnit) *',
+                        hint: _dimensionUnit == 'm' ? 'VD: 0.35' : 'VD: 35',
+                        controller: _lengthController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => _syncPackage(),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                Column(
-                  children: ApplianceCondition.values.map((cond) {
-                    final isSelected = state.condition == cond;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        ref
-                            .read(createListingNotifierProvider.notifier)
-                            .updateBasicSpecs(condition: cond);
-                      },
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? AppColors.primary.withValues(alpha: 0.06)
-                              : AppColors.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isSelected
-                                ? AppColors.primary
-                                : AppColors.border,
-                            width: isSelected ? 1.5 : 1.0,
-                          ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SlTextField(
+                        label: 'Chiều rộng ($_dimensionUnit) *',
+                        hint: _dimensionUnit == 'm' ? 'VD: 0.25' : 'VD: 25',
+                        controller: _widthController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              isSelected
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_off,
-                              color: isSelected
-                                  ? AppColors.primary
-                                  : AppColors.textMuted,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    cond.label,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    cond.description,
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        onChanged: (_) => _syncPackage(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SlTextField(
+                        label: 'Chiều cao ($_dimensionUnit) *',
+                        hint: _dimensionUnit == 'm' ? 'VD: 0.20' : 'VD: 20',
+                        controller: _heightController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => _syncPackage(),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Hàng có tháo rời khi vận chuyển được không?',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text(
+                        'Không (Nguyên khối)',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      selected: !state.canDisassemble,
+                      onSelected: (_) => ref
+                          .read(createListingNotifierProvider.notifier)
+                          .setCanDisassemble(false),
+                    ),
+                    ChoiceChip(
+                      label: const Text(
+                        'Có (Tháo rời được)',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      selected: state.canDisassemble,
+                      onSelected: (_) => ref
+                          .read(createListingNotifierProvider.notifier)
+                          .setCanDisassemble(true),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // Dynamic Lalamove Vehicle validation warning (hide green banner when valid)
+                Builder(
+                  builder: (_) {
+                    final catalog = state.vehicleCatalog;
+                    final pkg = state.shippingPackage;
+                    final invalidDims = !state.hasValidShippingDimensions;
+                    final noVehicleFits =
+                        !invalidDims &&
+                        catalog != null &&
+                        catalog.vehicles.isNotEmpty &&
+                        state.fittingVehicles.isEmpty;
+                    final hasCatalogError = state.vehicleCatalogError != null;
+                    if (!invalidDims && !noVehicleFits && !hasCatalogError) {
+                      return const SizedBox.shrink();
+                    }
+                    final isError = invalidDims || noVehicleFits;
+                    final badgeColor = isError
+                        ? AppColors.error
+                        : AppColors.warning;
+                    final badgeBg = isError
+                        ? AppColors.errorLight
+                        : AppColors.warningLight;
+                    final message = state.isLengthLessThanWidth
+                        ? 'Chiều dài phải lớn hơn hoặc bằng chiều rộng (Dài ≥ Rộng).'
+                        : invalidDims
+                        ? 'Vui lòng nhập đầy đủ khối lượng (≥ 1g) và Dài/Rộng/Cao (≥ ${catalog?.minDimensionCm ?? 1} cm).'
+                        : noVehicleFits
+                        ? 'Kiện hàng (${(pkg.weightGrams / 1000).toStringAsFixed(1)} kg, ${pkg.lengthCm}×${pkg.widthCm}×${pkg.heightCm} cm) vượt giới hạn các phương tiện Lalamove hỗ trợ.'
+                        : 'Không thể tải danh sách phương tiện Lalamove.';
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: badgeColor.withValues(alpha: 0.35),
                         ),
                       ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 20,
+                            color: badgeColor,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              message,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: badgeColor,
+                              ),
+                            ),
+                          ),
+                          if (hasCatalogError)
+                            TextButton(
+                              onPressed: () => ref
+                                  .read(createListingNotifierProvider.notifier)
+                                  .loadShippingVehicleCatalog(),
+                              child: const Text(
+                                'Tải lại xe',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                        ],
+                      ),
                     );
-                  }).toList(),
+                  },
                 ),
               ],
             ),
@@ -1756,20 +2156,22 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: const [
+                const Row(
+                  children: [
                     Icon(
                       Icons.calendar_today_outlined,
                       size: 18,
                       color: AppColors.primary,
                     ),
                     SizedBox(width: 8),
-                    Text(
-                      'Thời Điểm Mua Sản Phẩm *',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: AppColors.textPrimary,
+                    Expanded(
+                      child: Text(
+                        'Thời Điểm Mua Sản Phẩm *',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],

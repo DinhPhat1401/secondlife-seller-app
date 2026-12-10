@@ -238,7 +238,10 @@ class _ChatConversationScreenState
     }
   }
 
-  Future<void> _showSellerCounterOfferDialog(ChatRoomModel? room) async {
+  Future<void> _showSellerCounterOfferDialog(
+    ChatRoomModel? room,
+    SellerNegotiationBounds bounds,
+  ) async {
     if (_isSendingOffer) return;
     if (room == null || room.postId.isEmpty || room.buyerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -250,126 +253,13 @@ class _ChatConversationScreenState
       );
       return;
     }
-    final priceController = TextEditingController();
-    String? errorText;
-    final currencyFormat = NumberFormat.currency(
-      locale: 'vi_VN',
-      symbol: 'đ',
-      decimalDigits: 0,
-    );
-
     final confirmedPrice = await showDialog<int>(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(
-                    Icons.local_offer_outlined,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Đề xuất mức giá mới',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (room.postPrice != null && room.postPrice! > 0) ...[
-                      Text(
-                        'Giá niêm yết: ${currencyFormat.format(room.postPrice)}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    TextField(
-                      controller: priceController,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        labelText: 'Mức giá đề xuất (VNĐ)',
-                        hintText: 'Ví dụ: 5000000',
-                        suffixText: 'đ',
-                        errorText: errorText,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      onChanged: (_) {
-                        if (errorText != null) {
-                          setDialogState(() => errorText = null);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Mức giá này sẽ được gửi vào khung chat để người mua xem và chấp nhận hoặc từ chối.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.textSecondary,
-                        height: 1.3,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Hủy'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () {
-                    final parsed = int.tryParse(priceController.text.trim());
-                    if (parsed == null || parsed < 1000) {
-                      setDialogState(
-                        () => errorText =
-                            'Vui lòng nhập mức giá hợp lệ (>= 1.000đ)',
-                      );
-                      return;
-                    }
-                    if (room.postPrice != null &&
-                        room.postPrice! > 0 &&
-                        parsed >= room.postPrice!) {
-                      setDialogState(
-                        () => errorText =
-                            'Mức giá đề xuất phải thấp hơn giá niêm yết',
-                      );
-                      return;
-                    }
-                    Navigator.of(dialogContext).pop(parsed);
-                  },
-                  child: const Text('Gửi đề xuất'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _SellerCounterOfferDialog(
+        postPrice: room.postPrice,
+        bounds: bounds,
+      ),
     );
-
-    priceController.dispose();
     if (confirmedPrice == null || !mounted) return;
 
     setState(() => _isSendingOffer = true);
@@ -1578,11 +1468,17 @@ class _ChatConversationScreenState
     final hasBuyerRequestedNegotiation = displayMessages.any(
       (m) => m.isOffer && !m.isSellerOffer,
     );
+    final negotiationBounds = computeSellerNegotiationBounds(
+      displayMessages,
+      resolvedRoom?.postPrice,
+    );
     final canProposeSellerOffer =
         isSeller &&
         !hasPendingOffer &&
         !hasAcceptedOrCompletedOffer &&
-        hasBuyerRequestedNegotiation;
+        hasBuyerRequestedNegotiation &&
+        !negotiationBounds.isNegotiationClosed &&
+        !negotiationBounds.isSellerMaxRejectionsReached;
 
     return SafeArea(
       top: false,
@@ -1600,7 +1496,10 @@ class _ChatConversationScreenState
                 child: InkWell(
                   onTap: _isSendingOffer
                       ? null
-                      : () => _showSellerCounterOfferDialog(resolvedRoom),
+                      : () => _showSellerCounterOfferDialog(
+                            resolvedRoom,
+                            negotiationBounds,
+                          ),
                   borderRadius: BorderRadius.circular(20),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -1697,5 +1596,167 @@ class _ChatConversationScreenState
     } catch (_) {
       return '';
     }
+  }
+}
+
+class _SellerCounterOfferDialog extends StatefulWidget {
+  final double? postPrice;
+  final SellerNegotiationBounds bounds;
+
+  const _SellerCounterOfferDialog({
+    this.postPrice,
+    required this.bounds,
+  });
+
+  @override
+  State<_SellerCounterOfferDialog> createState() =>
+      _SellerCounterOfferDialogState();
+}
+
+class _SellerCounterOfferDialogState extends State<_SellerCounterOfferDialog> {
+  final _priceController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _priceController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final currencyFormat = NumberFormat.currency(
+      locale: 'vi_VN',
+      symbol: 'đ',
+      decimalDigits: 0,
+    );
+    final parsed = int.tryParse(_priceController.text.trim());
+    final error = validateSellerNegotiationOffer(
+      parsedPrice: parsed,
+      listingPrice: widget.postPrice,
+      bounds: widget.bounds,
+      currencyFormat: currencyFormat,
+    );
+    if (error != null) {
+      setState(() => _errorText = error);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currencyFormat = NumberFormat.currency(
+      locale: 'vi_VN',
+      symbol: 'đ',
+      decimalDigits: 0,
+    );
+    final bounds = widget.bounds;
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(
+            Icons.local_offer_outlined,
+            color: AppColors.primary,
+            size: 20,
+          ),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Đề xuất mức giá mới',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.postPrice != null && widget.postPrice! > 0) ...[
+              Text(
+                'Giá niêm yết: ${currencyFormat.format(widget.postPrice)}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+            if (bounds.floor > 0 || bounds.minRejectedSellerPrice != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFED7AA)),
+                ),
+                child: Text(
+                  bounds.floor > 0 && bounds.ceiling > 0
+                      ? 'Khoảng hợp lệ: lớn hơn ${currencyFormat.format(bounds.floor)} và nhỏ hơn ${currencyFormat.format(bounds.ceiling)} (bội số 1.000đ).'
+                      : bounds.ceiling > 0
+                          ? 'Khoảng hợp lệ: nhỏ hơn ${currencyFormat.format(bounds.ceiling)} (bội số 1.000đ).'
+                          : 'Mức giá phải là bội số của 1.000đ.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF9A3412),
+                    height: 1.3,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            TextField(
+              controller: _priceController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'Mức giá đề xuất (VNĐ)',
+                hintText: 'Ví dụ: 5000000',
+                suffixText: 'đ',
+                errorText: _errorText,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onChanged: (_) {
+                if (_errorText != null) {
+                  setState(() => _errorText = null);
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Mức giá này sẽ được gửi vào khung chat để người mua xem và chấp nhận hoặc từ chối.',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textSecondary,
+                height: 1.3,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            FocusScope.of(context).unfocus();
+            Navigator.of(context).pop();
+          },
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _submit,
+          child: const Text('Gửi đề xuất'),
+        ),
+      ],
+    );
   }
 }

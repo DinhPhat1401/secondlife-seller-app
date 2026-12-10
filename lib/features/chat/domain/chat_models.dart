@@ -165,10 +165,12 @@ String? _parseSystemPayloadToPreview(Map parsed) {
   }
 
   if (parsed.containsKey('message') && parsed['message'] != null) {
-    return parsed['message'].toString();
+    final msg = parsed['message'].toString().trim();
+    if (msg.isNotEmpty) return msg;
   }
   if (parsed.containsKey('text') && parsed['text'] != null) {
-    return parsed['text'].toString();
+    final txt = parsed['text'].toString().trim();
+    if (txt.isNotEmpty) return txt;
   }
 
   return 'Thông báo hệ thống';
@@ -305,6 +307,120 @@ List<ChatMessageModel> sellerChatMessagesForDisplay(
     filtered.add(message);
   }
   return filtered.reversed.toList();
+}
+
+const int kNegotiationPriceStep = 1000;
+const int kNegotiationMaxRejectionsPerRole = 3;
+
+class SellerNegotiationBounds {
+  final int floor;
+  final int ceiling;
+  final int? minRejectedSellerPrice;
+  final int buyerRejectedCount;
+  final int sellerRejectedCount;
+  final bool isDeadlocked;
+  final bool isBuyerMaxRejectionsReached;
+  final bool isSellerMaxRejectionsReached;
+  final bool isBothExhausted;
+  final bool isNegotiationClosed;
+
+  const SellerNegotiationBounds({
+    required this.floor,
+    required this.ceiling,
+    this.minRejectedSellerPrice,
+    required this.buyerRejectedCount,
+    required this.sellerRejectedCount,
+    required this.isDeadlocked,
+    required this.isBuyerMaxRejectionsReached,
+    required this.isSellerMaxRejectionsReached,
+    required this.isBothExhausted,
+    required this.isNegotiationClosed,
+  });
+}
+
+SellerNegotiationBounds computeSellerNegotiationBounds(
+  List<ChatMessageModel> messages,
+  double? listingPrice, {
+  int maxRejectionsPerRole = kNegotiationMaxRejectionsPerRole,
+}) {
+  int floor = 0;
+  int? minRejectedSellerPrice;
+  int buyerRejectedCount = 0;
+  int sellerRejectedCount = 0;
+
+  for (final msg in messages) {
+    if (!msg.isOffer) continue;
+    if ((msg.offerStatus ?? '').toUpperCase() != 'REJECTED') continue;
+    final price = (msg.offerPrice ?? 0).round();
+    if (msg.isSellerOffer) {
+      sellerRejectedCount += 1;
+      if (price > 0 &&
+          (minRejectedSellerPrice == null || price < minRejectedSellerPrice)) {
+        minRejectedSellerPrice = price;
+      }
+    } else {
+      buyerRejectedCount += 1;
+      if (price > floor) {
+        floor = price;
+      }
+    }
+  }
+
+  final safeListingPrice = (listingPrice ?? 0).round();
+  final ceiling = (minRejectedSellerPrice != null &&
+          (safeListingPrice <= 0 || minRejectedSellerPrice < safeListingPrice))
+      ? minRejectedSellerPrice
+      : safeListingPrice;
+
+  final isDeadlocked =
+      ceiling > 0 && (ceiling - floor) <= kNegotiationPriceStep;
+  final isBuyerMaxReached = buyerRejectedCount >= maxRejectionsPerRole;
+  final isSellerMaxReached = sellerRejectedCount >= maxRejectionsPerRole;
+  final isBothExhausted = isBuyerMaxReached && isSellerMaxReached;
+
+  return SellerNegotiationBounds(
+    floor: floor,
+    ceiling: ceiling,
+    minRejectedSellerPrice: minRejectedSellerPrice,
+    buyerRejectedCount: buyerRejectedCount,
+    sellerRejectedCount: sellerRejectedCount,
+    isDeadlocked: isDeadlocked,
+    isBuyerMaxRejectionsReached: isBuyerMaxReached,
+    isSellerMaxRejectionsReached: isSellerMaxReached,
+    isBothExhausted: isBothExhausted,
+    isNegotiationClosed: isDeadlocked || isBothExhausted,
+  );
+}
+
+String? validateSellerNegotiationOffer({
+  required int? parsedPrice,
+  required double? listingPrice,
+  required SellerNegotiationBounds bounds,
+  required NumberFormat currencyFormat,
+}) {
+  if (parsedPrice == null || parsedPrice < kNegotiationPriceStep) {
+    return 'Vui lòng nhập mức giá hợp lệ (tối thiểu 1.000đ)';
+  }
+  if (parsedPrice % kNegotiationPriceStep != 0) {
+    return 'Mức giá đề xuất phải là bội số của 1.000đ';
+  }
+  if (bounds.isDeadlocked || bounds.isBothExhausted) {
+    return 'Thương lượng đã kết thúc do không còn khoảng giá phù hợp giữa hai bên.';
+  }
+  if (bounds.isSellerMaxRejectionsReached) {
+    return 'Bạn đã hết số lần đề xuất giá ngược bị từ chối tối đa ($kNegotiationMaxRejectionsPerRole lần).';
+  }
+  if (bounds.floor > 0 && parsedPrice <= bounds.floor) {
+    return 'Mức giá đề xuất phải lớn hơn mức cao nhất người mua đã bị từ chối (${currencyFormat.format(bounds.floor)})';
+  }
+  if (bounds.ceiling > 0 && parsedPrice >= bounds.ceiling) {
+    if (bounds.minRejectedSellerPrice != null &&
+        bounds.ceiling == bounds.minRejectedSellerPrice) {
+      return 'Mức giá đề xuất phải thấp hơn mức thấp nhất người bán đã bị từ chối (${currencyFormat.format(bounds.ceiling)})';
+    }
+    return 'Mức giá đề xuất phải thấp hơn giá niêm yết (${currencyFormat.format(listingPrice ?? bounds.ceiling)})';
+  }
+  return null;
 }
 
 class ChatMessageModel {

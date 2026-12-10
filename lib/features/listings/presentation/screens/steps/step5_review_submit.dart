@@ -346,7 +346,7 @@ class Step5ReviewSubmit extends ConsumerWidget {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Bài đăng chưa đạt duyệt tự động (REJECTED)',
+                          'Bài đăng chưa đạt duyệt tự động (Bị từ chối)',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,

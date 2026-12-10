@@ -56,7 +56,11 @@ class CreditState {
 class CreditNotifier extends Notifier<CreditState> {
   @override
   CreditState build() {
-    final userId = ref.watch(authNotifierProvider.select((s) => s.user?.id));
+    final userId = ref.watch(
+      authNotifierProvider.select(
+        (s) => s.isAuthenticated && s.user?.isSeller == true ? s.user?.id : null,
+      ),
+    );
     if (userId != null && userId.isNotEmpty) {
       Future.microtask(() => loadInitialData());
       return const CreditState(isLoading: true);

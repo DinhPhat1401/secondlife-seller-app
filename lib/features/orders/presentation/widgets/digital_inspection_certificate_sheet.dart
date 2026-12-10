@@ -62,13 +62,19 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final upperStatus = order.status.toUpperCase();
+    final upperCustomerStatus = (order.customerStatus ?? '').toUpperCase();
+    final isFailed =
+        upperStatus == 'FAILED' ||
+        upperStatus == 'REJECTED' ||
+        upperCustomerStatus == 'FAILED' ||
+        upperCustomerStatus == 'INSPECTION_FAILED';
     final isPassed =
-        upperStatus == 'PASSED' ||
-        upperStatus == 'COMPLETED' ||
-        upperStatus == 'PAID_PENDING_DELIVERY' ||
-        upperStatus == 'DELIVERING_TO_BUYER' ||
-        upperStatus == 'FINAL_PAYMENT_PAID';
-    final isFailed = upperStatus == 'FAILED';
+        !isFailed &&
+        (upperStatus == 'PASSED' ||
+            upperStatus == 'COMPLETED' ||
+            upperStatus == 'PAID_PENDING_DELIVERY' ||
+            upperStatus == 'DELIVERING_TO_BUYER' ||
+            upperStatus == 'FINAL_PAYMENT_PAID');
     final checklist = _parseChecklist();
     final cleanNote = _cleanNote(order.note);
     final maxHeight = MediaQuery.of(context).size.height * 0.88;
@@ -157,7 +163,7 @@ class DigitalInspectionCertificateSheet extends StatelessWidget {
                               child: Text(
                                 isFailed
                                     ? 'KHÔNG ĐẠT'
-                                    : (isPassed ? 'ĐẠT KIỂM ĐỊNH' : order.status),
+                                    : (isPassed ? 'ĐẠT KIỂM ĐỊNH' : order.statusLabel),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 11,

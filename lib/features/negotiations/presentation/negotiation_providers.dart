@@ -41,7 +41,11 @@ final sellerNegotiationsNotifierProvider =
 class SellerNegotiationsNotifier extends Notifier<NegotiationsState> {
   @override
   NegotiationsState build() {
-    final userId = ref.watch(authNotifierProvider.select((s) => s.user?.id));
+    final userId = ref.watch(
+      authNotifierProvider.select(
+        (s) => s.isAuthenticated && s.user?.isSeller == true ? s.user?.id : null,
+      ),
+    );
     if (userId != null && userId.isNotEmpty) {
       Future.microtask(() => fetchNegotiations());
       return const NegotiationsState(isLoading: true);

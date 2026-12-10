@@ -810,6 +810,8 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
     (label: 'Thanh toán', code: 'PAYMENT'),
     (label: 'Thu nhập', code: 'EARNING'),
     (label: 'Hoàn tiền', code: 'REFUND'),
+    (label: 'Cước trả hàng', code: 'RETURN_SHIPPING_FEE'),
+    (label: 'Bồi hoàn cước', code: 'SHIPPING_REIMBURSE'),
   ];
 
   Widget _buildTransactionTypeFilterBar(String selectedType) {
@@ -1417,20 +1419,24 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                                   source: ImageSource.gallery,
                                   imageQuality: 82,
                                 );
-                                if (file == null) return;
+                                if (file == null || !ctx.mounted) return;
                                 setDialogState(() => uploading = true);
                                 try {
                                   final url = await ref
                                       .read(sellerWalletNotifierProvider.notifier)
                                       .uploadDisputeEvidenceImage(file.path);
+                                  if (!ctx.mounted) return;
                                   setDialogState(() => evidenceUrls.add(url));
                                 } catch (_) {
+                                  if (!ctx.mounted) return;
                                   setDialogState(() {
                                     descriptionError =
                                         'Không thể tải ảnh minh chứng lên. Vui lòng thử lại.';
                                   });
                                 } finally {
-                                  setDialogState(() => uploading = false);
+                                  if (ctx.mounted) {
+                                    setDialogState(() => uploading = false);
+                                  }
                                 }
                               },
                         icon: uploading
@@ -1641,7 +1647,7 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                                   source: ImageSource.gallery,
                                   imageQuality: 82,
                                 );
-                                if (file == null) return;
+                                if (file == null || !ctx.mounted) return;
                                 setDialogState(() => uploading = true);
                                 try {
                                   final url = await ref
@@ -1651,14 +1657,18 @@ class _SellerWalletScreenState extends ConsumerState<SellerWalletScreen>
                                         folder:
                                             'secondlife/withdrawals/exceptions',
                                       );
+                                  if (!ctx.mounted) return;
                                   setDialogState(() => evidenceUrls.add(url));
                                 } catch (_) {
+                                  if (!ctx.mounted) return;
                                   setDialogState(() {
                                     reasonError =
                                         'Không thể tải ảnh minh chứng lên. Vui lòng thử lại.';
                                   });
                                 } finally {
-                                  setDialogState(() => uploading = false);
+                                  if (ctx.mounted) {
+                                    setDialogState(() => uploading = false);
+                                  }
                                 }
                               },
                         icon: uploading

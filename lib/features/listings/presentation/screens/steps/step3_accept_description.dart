@@ -131,7 +131,7 @@ class _Step3AcceptDescriptionState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Bước 3: Lưu Draft & Xác Nhận Mô Tả',
+                        'Bước 3: Lưu bản nháp & Xác Nhận Mô Tả',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 14,
@@ -179,7 +179,7 @@ class _Step3AcceptDescriptionState
                   runSpacing: 6,
                   children: [
                     const Text(
-                      'BẢN TÓM TẮT SNAPSHOT NỘI DUNG',
+                      'BẢN TÓM TẮT NỘI DUNG BÀI ĐĂNG',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,

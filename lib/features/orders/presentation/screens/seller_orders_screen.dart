@@ -48,7 +48,10 @@ List<SellerInspectionOrderModel> filterSellerInspectionOrders(
         s == 'CONFIRMED_PENDING_DISPATCH' ||
             s == 'DISPATCHED' ||
             s == 'SCHEDULED' ||
+            s == 'RECEIVED_AT_CENTER' ||
             s == 'AT_CENTER_RECEIVED' ||
+            s == 'AWAITING_INSPECTION' ||
+            s == 'WAITING_INSPECTION' ||
             s == 'WAITING_INSPECTOR',
       'IN_PROGRESS' => s == 'IN_PROGRESS' || s == 'INSPECTING',
       'PASSED' =>
@@ -62,7 +65,8 @@ List<SellerInspectionOrderModel> filterSellerInspectionOrders(
             s == 'REJECTED' ||
             s == 'CANCELLED' ||
             s == 'CANCELED' ||
-            s == 'EXPIRED',
+            s == 'EXPIRED' ||
+            s == 'PAYMENT_EXPIRED',
       _ => true,
     };
     if (!matchesStatus) return false;
@@ -115,6 +119,74 @@ List<({String id, String title, String? note})> parseFailedChecklistItems(
   } catch (_) {
     return const [];
   }
+}
+
+bool isSameAppointmentMinute(DateTime a, DateTime b) {
+  final la = a.toLocal();
+  final lb = b.toLocal();
+  return la.year == lb.year &&
+      la.month == lb.month &&
+      la.day == lb.day &&
+      la.hour == lb.hour &&
+      la.minute == lb.minute;
+}
+
+String? validateSellerRescheduleSlot({
+  required DateTime proposedAt,
+  required String? appointmentStatus,
+  DateTime? counterScheduledAt,
+  DateTime? previousScheduledAt,
+}) {
+  final isCountered =
+      appointmentStatus?.trim().toUpperCase() == 'COUNTERED_BY_CENTER';
+  if (isCountered &&
+      counterScheduledAt != null &&
+      isSameAppointmentMinute(proposedAt, counterScheduledAt)) {
+    return 'Thời gian bạn chọn trùng với lịch Trung tâm vừa đề xuất. Vui lòng chọn khung giờ khác hoặc bấm Đồng ý lịch này.';
+  }
+  if (previousScheduledAt != null &&
+      isSameAppointmentMinute(proposedAt, previousScheduledAt)) {
+    return 'Lịch hẹn mới phải khác thời gian bạn đã đề xuất trước đó.';
+  }
+  return null;
+}
+
+String? validateInspectionRejectReason(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return 'Vui lòng nhập lý do từ chối (từ 10 đến 100 ký tự).';
+  }
+  if (trimmed.length < 10) {
+    return 'Lý do từ chối cần tối thiểu 10 ký tự (hiện tại ${trimmed.length}/100).';
+  }
+  if (trimmed.length > 100) {
+    return 'Lý do từ chối không được vượt quá 100 ký tự (hiện tại ${trimmed.length}/100).';
+  }
+  return null;
+}
+
+bool isInspectionOrderFailed(SellerInspectionOrderModel order) {
+  final st = order.status.trim().toUpperCase();
+  final cs = (order.customerStatus ?? '').trim().toUpperCase();
+  return st == 'FAILED' ||
+      st == 'REJECTED' ||
+      cs == 'FAILED' ||
+      cs == 'INSPECTION_FAILED';
+}
+
+bool isInspectionOrderPassed(SellerInspectionOrderModel order) {
+  if (isInspectionOrderFailed(order)) return false;
+  final st = order.status.trim().toUpperCase();
+  return st == 'PASSED' ||
+      st == 'COMPLETED' ||
+      st == 'PAID_PENDING_DELIVERY' ||
+      st == 'DELIVERING_TO_BUYER' ||
+      st == 'FINAL_PAYMENT_PAID';
+}
+
+bool shouldHideInspectionFeeBreakdown(SellerInspectionOrderModel order) {
+  final st = order.status.trim().toUpperCase();
+  return st == 'CANCELLED' || st == 'CANCELED' || st == 'PAYMENT_EXPIRED';
 }
 
 class SellerOrdersScreen extends ConsumerStatefulWidget {
@@ -435,6 +507,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
   ) {
     bool consentZin = false;
     final reasonCtrl = TextEditingController();
+    String? rejectError;
     int counterBuyerFeePercent = order.buyerFeePercent ?? 50;
 
     showDialog(
@@ -488,7 +561,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     ),
                   ] else if (action == 'REJECT') ...[
                     const Text(
-                      'Vui lòng nhập lý do từ chối yêu cầu kiểm định từ người mua:',
+                      'Vui lòng nhập lý do từ chối yêu cầu kiểm định từ người mua (10–100 ký tự):',
                       style: TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,
@@ -497,9 +570,20 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     const SizedBox(height: 12),
                     TextField(
                       controller: reasonCtrl,
-                      decoration: const InputDecoration(
-                        hintText: 'Lý do từ chối...',
-                        border: OutlineInputBorder(),
+                      maxLines: 3,
+                      maxLength: 100,
+                      onChanged: (val) {
+                        setDialogState(() {
+                          rejectError = val.trim().isEmpty
+                              ? null
+                              : validateInspectionRejectReason(val);
+                        });
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'Nhập lý do từ chối (10–100 ký tự)...',
+                        border: const OutlineInputBorder(),
+                        errorText: rejectError,
+                        counterText: '${reasonCtrl.text.trim().length}/100 ký tự',
                       ),
                     ),
                   ] else if (action == 'COUNTER') ...[
@@ -597,14 +681,12 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     );
                     return;
                   }
-                  if (action == 'REJECT' && reasonCtrl.text.trim().isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Vui lòng nhập lý do từ chối'),
-                        backgroundColor: AppColors.warning,
-                      ),
-                    );
-                    return;
+                  if (action == 'REJECT') {
+                    final err = validateInspectionRejectReason(reasonCtrl.text);
+                    if (err != null) {
+                      setDialogState(() => rejectError = err);
+                      return;
+                    }
                   }
                   final rejectionText = reasonCtrl.text.trim();
                   Navigator.pop(ctx);
@@ -692,6 +774,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           : 'AFTERNOON';
     }
     final noteCtrl = TextEditingController(text: order.appointmentNote ?? '');
+    String? scheduleValidationError;
 
     showDialog(
       context: context,
@@ -750,6 +833,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                       if (picked != null) {
                         setDialogState(() {
                           selectedDate = picked;
+                          scheduleValidationError = null;
                           if (selectedShift == 'MORNING' &&
                               isShiftPassed(picked, 'MORNING') &&
                               !isShiftPassed(picked, 'AFTERNOON')) {
@@ -815,9 +899,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                         selected: selectedShift == 'MORNING' && !morningPassed,
                         onSelected: morningPassed
                             ? null
-                            : (_) => setDialogState(
-                                () => selectedShift = 'MORNING',
-                              ),
+                            : (_) => setDialogState(() {
+                                selectedShift = 'MORNING';
+                                scheduleValidationError = null;
+                              }),
                       ),
                       ChoiceChip(
                         label: Text(
@@ -829,12 +914,34 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                             selectedShift == 'AFTERNOON' && !afternoonPassed,
                         onSelected: afternoonPassed
                             ? null
-                            : (_) => setDialogState(
-                                () => selectedShift = 'AFTERNOON',
-                              ),
+                            : (_) => setDialogState(() {
+                                selectedShift = 'AFTERNOON';
+                                scheduleValidationError = null;
+                              }),
                       ),
                     ],
                   ),
+                  if (scheduleValidationError != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.errorLight,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppColors.error.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        scheduleValidationError!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.error,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextField(
                     controller: noteCtrl,
@@ -866,14 +973,22 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                     0,
                   );
                   if (!scheduledAt.isAfter(DateTime.now())) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Ca hẹn đã chọn đã qua giờ. Vui lòng chọn ca hoặc ngày khác.',
-                        ),
-                        backgroundColor: AppColors.warning,
-                      ),
-                    );
+                    setDialogState(() {
+                      scheduleValidationError =
+                          'Ca hẹn đã chọn đã qua giờ. Vui lòng chọn ca hoặc ngày khác.';
+                    });
+                    return;
+                  }
+                  final slotError = validateSellerRescheduleSlot(
+                    proposedAt: scheduledAt,
+                    appointmentStatus: order.appointmentStatus,
+                    counterScheduledAt: order.counterScheduledAt,
+                    previousScheduledAt: order.appointmentScheduledAt,
+                  );
+                  if (slotError != null) {
+                    setDialogState(() {
+                      scheduleValidationError = slotError;
+                    });
                     return;
                   }
                   final note = noteCtrl.text.trim();
@@ -1932,7 +2047,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Mã vận đơn Lalamove: #${activeOutboundShipment.trackingNumber.isNotEmpty ? activeOutboundShipment.trackingNumber : activeOutboundShipment.shipmentId.substring(0, 8)}',
+                          'Mã vận đơn Lalamove: #${activeOutboundShipment.trackingNumber.isNotEmpty ? activeOutboundShipment.trackingNumber : (activeOutboundShipment.shipmentId.length >= 8 ? activeOutboundShipment.shipmentId.substring(0, 8) : activeOutboundShipment.shipmentId)}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -2517,6 +2632,10 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
       returnShipment = null;
     }
 
+    final isInspFailed = isInspectionOrderFailed(order);
+    final isInspPassed = isInspectionOrderPassed(order);
+    final hideFeeBreakdown = shouldHideInspectionFeeBreakdown(order);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -2577,7 +2696,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                   ],
                 ),
               ),
-              _buildInspectionStatusBadge(order.status),
+              _buildInspectionStatusBadge(
+                isInspFailed ? 'FAILED' : order.status,
+              ),
             ],
           ),
           const Divider(height: 20),
@@ -2639,8 +2760,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
           ),
           const SizedBox(height: 12),
 
-          // Fee Breakdown Box
-          Container(
+          // Fee Breakdown Box (hidden when CANCELLED or PAYMENT_EXPIRED)
+          if (!hideFeeBreakdown)
+            Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: AppColors.background,
@@ -2827,7 +2949,9 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
             ),
           ],
 
-          if (order.status == 'PASSED' && order.finalPaymentPaidAt == null) ...[
+          if (isInspPassed &&
+              order.status.toUpperCase() == 'PASSED' &&
+              order.finalPaymentPaidAt == null) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(10),
@@ -3505,7 +3629,7 @@ class _SellerOrdersScreenState extends ConsumerState<SellerOrdersScreen>
                       builder: (ctx) => AlertDialog(
                         title: const Text('Chấp Nhận Kết Quả Không Đạt'),
                         content: const Text(
-                          'Xác nhận chấp nhận kết quả kiểm định FAILED để sớm hoàn trả thiết bị về cho bạn và bỏ qua thời gian chờ khiếu nại 24h?',
+                          'Xác nhận chấp nhận kết quả kiểm định không đạt để sớm hoàn trả thiết bị về cho bạn và bỏ qua thời gian chờ khiếu nại 24h?',
                         ),
                         actions: [
                           TextButton(
@@ -4254,7 +4378,7 @@ class _SellerOrderDetailSheetState
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      '#${activeShipment.trackingNumber.isNotEmpty ? activeShipment.trackingNumber : activeShipment.shipmentId.substring(0, 8)}',
+                                      '#${activeShipment.trackingNumber.isNotEmpty ? activeShipment.trackingNumber : (activeShipment.shipmentId.length >= 8 ? activeShipment.shipmentId.substring(0, 8) : activeShipment.shipmentId)}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(

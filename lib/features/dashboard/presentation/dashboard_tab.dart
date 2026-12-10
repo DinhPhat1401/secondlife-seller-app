@@ -323,18 +323,16 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         widePadding: 0,
         child: RefreshIndicator(
           onRefresh: () async {
-            await ref.read(creditNotifierProvider.notifier).loadInitialData();
-            await ref
-                .read(sellerWalletNotifierProvider.notifier)
-                .loadWalletData();
-            await ref
-                .read(sellerListingsNotifierProvider.notifier)
-                .loadListings();
-            await ref.read(orderListNotifierProvider.notifier).loadOrders();
-            await ref.read(notificationNotifierProvider.notifier).loadData();
-            await ref.read(chatRoomsNotifierProvider.notifier).fetchRooms();
-            await ref.read(reputationNotifierProvider.notifier).refresh();
-            await ref.read(returnShippingDebtProvider.notifier).refresh();
+            await Future.wait([
+              ref.read(creditNotifierProvider.notifier).loadInitialData(),
+              ref.read(sellerWalletNotifierProvider.notifier).loadWalletData(),
+              ref.read(sellerListingsNotifierProvider.notifier).loadListings(),
+              ref.read(orderListNotifierProvider.notifier).loadOrders(),
+              ref.read(notificationNotifierProvider.notifier).loadData(),
+              ref.read(chatRoomsNotifierProvider.notifier).fetchRooms(),
+              ref.read(reputationNotifierProvider.notifier).refresh(),
+              ref.read(returnShippingDebtProvider.notifier).refresh(),
+            ]);
           },
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),

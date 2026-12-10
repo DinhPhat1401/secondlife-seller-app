@@ -76,8 +76,10 @@ class RouterNotifier extends ChangeNotifier {
       return null;
     }
 
-    // 2. While login/register is in progress, stay on the auth screen
-    if (authState.status == AuthStatus.loading && isAuthRoute) {
+    // 2. While login/register or background profile refresh is in progress,
+    // stay on the current screen (never kick an already-loaded user to /login).
+    if (authState.status == AuthStatus.loading &&
+        (isAuthRoute || authState.user != null)) {
       return null;
     }
 

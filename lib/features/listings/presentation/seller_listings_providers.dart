@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/error_handler.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/post_repository.dart';
 import '../domain/post_models.dart';
@@ -48,6 +49,8 @@ class SellerListingsState {
         switch (selectedStatus) {
           case 'ACTIVE':
             return item.status == ListingStatus.active;
+          case 'INACTIVE':
+            return item.status == ListingStatus.inactive;
           case 'PENDING_INSPECTION':
             return item.status == ListingStatus.pendingInspection;
           case 'READY_TO_PUBLISH':
@@ -82,7 +85,11 @@ class SellerListingsState {
 class SellerListingsNotifier extends Notifier<SellerListingsState> {
   @override
   SellerListingsState build() {
-    final userId = ref.watch(authNotifierProvider.select((s) => s.user?.id));
+    final userId = ref.watch(
+      authNotifierProvider.select(
+        (s) => s.isAuthenticated && s.user?.isSeller == true ? s.user?.id : null,
+      ),
+    );
     if (userId != null && userId.isNotEmpty) {
       Future.microtask(() => loadListings());
       return const SellerListingsState(isLoading: true);
@@ -192,6 +199,64 @@ class SellerListingsNotifier extends Notifier<SellerListingsState> {
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> setListingPaused(
+    String postId, {
+    required bool paused,
+  }) async {
+    state = state.copyWith(errorMessage: null, actionSuccessMessage: null);
+    try {
+      await _repository.setListingPaused(postId, paused: paused);
+      await loadListings();
+      state = state.copyWith(
+        actionSuccessMessage: paused
+            ? 'Đã tạm ngừng bán tin đăng.'
+            : 'Đã mở bán lại tin đăng.',
+        errorMessage: null,
+      );
+      return true;
+    } on AppException catch (e) {
+      final msg = e.statusCode == 409
+          ? (e.message.trim().isNotEmpty
+                ? e.message
+                : 'Không thể thay đổi trạng thái tin đăng do đang có đơn hàng, giữ chỗ hoặc yêu cầu kiểm định đang xử lý.')
+          : e.message;
+      state = state.copyWith(errorMessage: msg);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        errorMessage:
+            'Không thể cập nhật trạng thái bán lúc này. Vui lòng thử lại.',
+      );
+      return false;
+    }
+  }
+
+  Future<bool> cancelPendingInspection(String postId) async {
+    state = state.copyWith(errorMessage: null, actionSuccessMessage: null);
+    try {
+      await _repository.cancelPendingInspection(postId);
+      await loadListings();
+      state = state.copyWith(
+        actionSuccessMessage: 'Đã hủy chờ kiểm định thành công.',
+        errorMessage: null,
+      );
+      return true;
+    } on AppException catch (e) {
+      final msg = e.statusCode == 409
+          ? (e.message.trim().isNotEmpty
+                ? e.message
+                : 'Không thể hủy chờ kiểm định do đơn kiểm định đã được thanh toán hoặc đang xử lý.')
+          : e.message;
+      state = state.copyWith(errorMessage: msg);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        errorMessage: 'Không thể hủy chờ kiểm định lúc này. Vui lòng thử lại.',
+      );
       return false;
     }
   }

@@ -98,7 +98,7 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                       ),
                       Text(
                         hasValuationCredits
-                            ? 'Mỗi lần chạy thuật toán định giá sẽ sử dụng 1 Valuation Credit.'
+                            ? 'Mỗi lần chạy thuật toán định giá sẽ sử dụng 1 lượt định giá AI.'
                             : 'Bạn đã hết lượt định giá AI. Vui lòng nạp thêm để tiếp tục.',
                         style: const TextStyle(
                           fontSize: 11,
@@ -474,7 +474,7 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Bài đăng sẽ tự động chuyển sang quy trình Kiểm định chất lượng của Kỹ thuật viên (PENDING_INSPECTION) trước khi hiển thị công khai trên Sàn. Chưa trừ credit Đăng tin cho tới khi kiểm định đạt chuẩn.',
+                          'Bài đăng sẽ tự động chuyển sang quy trình Kiểm định chất lượng của Kỹ thuật viên (Chờ kiểm định) trước khi hiển thị công khai trên Sàn. Chưa trừ lượt đăng tin cho tới khi kiểm định đạt chuẩn.',
                           style: TextStyle(
                             fontSize: 11,
                             color: Colors.cyan.shade900,

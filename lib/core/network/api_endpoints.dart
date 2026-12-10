@@ -114,6 +114,10 @@ class ApiEndpoints {
   static String postSubmit(String postId) => '/api/v1/posts/submit/$postId';
   static String publishInspectedPost(String postId) =>
       '/api/v1/posts/$postId/publish-inspected';
+  static String postAvailability(String postId) =>
+      '/api/v1/posts/my-posts/$postId/availability';
+  static String cancelPendingInspection(String postId) =>
+      '/api/v1/posts/$postId/cancel-pending-inspection';
   static String postDelete(String postId) => '/api/v1/posts/$postId';
   static String postBoost(String postId) => '/api/v1/posts/$postId/boost';
 

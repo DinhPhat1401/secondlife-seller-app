@@ -54,6 +54,10 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> checkAuth() async {
     if (!ref.mounted) return;
+    if (state.isAuthenticated) {
+      await refreshUserSilently();
+      return;
+    }
     state = state.copyWith(status: AuthStatus.loading);
     try {
       final user = await _repository.getCurrentUser();
@@ -76,6 +80,25 @@ class AuthNotifier extends Notifier<AuthState> {
         status: AuthStatus.unauthenticated,
         clearUser: true,
       );
+    }
+  }
+
+  /// Refreshes the current user profile/roles in the background without
+  /// transitioning to [AuthStatus.loading] or kicking the user to `/login`.
+  Future<void> refreshUserSilently() async {
+    if (!ref.mounted) return;
+    try {
+      final user = await _repository.getCurrentUser();
+      if (!ref.mounted) return;
+      if (user != null) {
+        state = state.copyWith(
+          status: AuthStatus.authenticated,
+          user: user,
+          errorMessage: null,
+        );
+      }
+    } catch (_) {
+      // Keep existing authenticated state on transient refresh failures.
     }
   }
 

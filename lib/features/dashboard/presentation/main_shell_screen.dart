@@ -240,20 +240,28 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
 
   Future<void> _promptForPickupAddress(ProfileState profileState) async {
     _addressPromptOpen = true;
-    final shouldSet = await showDialog<bool>(
+    final action = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => PopScope(
         canPop: false,
         child: AlertDialog(
+          scrollable: true,
           title: const Text('Cần thiết lập địa chỉ lấy hàng'),
           content: const Text(
             'Địa chỉ lấy hàng có tọa độ giúp hệ thống tính phí vận chuyển chính xác. '
             'Bạn cần thiết lập địa chỉ trước khi đăng bán sản phẩm.',
           ),
           actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop('logout'),
+              child: const Text(
+                'Đăng xuất',
+                style: TextStyle(color: AppColors.error),
+              ),
+            ),
             FilledButton.icon(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
+              onPressed: () => Navigator.of(dialogContext).pop('set'),
               icon: const Icon(Icons.map_outlined),
               label: const Text('Thiết lập địa chỉ'),
             ),
@@ -262,7 +270,12 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
       ),
     );
     if (!mounted) return;
-    if (shouldSet == true) {
+    if (action == 'logout') {
+      _addressPromptOpen = false;
+      await ref.read(authNotifierProvider.notifier).logout();
+      return;
+    }
+    if (action == 'set') {
       final profile = profileState.profile;
       final selected = await context.push<Map<String, dynamic>>(
         '/seller-address',
@@ -315,6 +328,8 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
             const SizedBox(height: 2),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: color,
                 fontSize: 11,

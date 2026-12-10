@@ -76,7 +76,10 @@ class _SellerDisputesScreenState extends ConsumerState<SellerDisputesScreen> {
     final query = _query.trim().toLowerCase();
     return reports
         .where((report) {
-          if (_status != 'ALL' && report.status != _status) return false;
+          if (_status != 'ALL' &&
+              report.status.trim().toUpperCase() != _status) {
+            return false;
+          }
           if (query.isEmpty) return true;
           return report.description.toLowerCase().contains(query) ||
               report.reasonCode.toLowerCase().contains(query) ||
@@ -711,7 +714,10 @@ class _SellerDisputeDetailSheetState
                 Row(
                   children: [
                     OutlinedButton.icon(
-                      onPressed: _submitting ? null : _pickPhotos,
+                      onPressed:
+                          _submitting || _localPhotos.length >= 5
+                          ? null
+                          : _pickPhotos,
                       icon: const Icon(Icons.add_a_photo_outlined, size: 16),
                       label: Text('Thêm ảnh (${_localPhotos.length}/5)'),
                     ),

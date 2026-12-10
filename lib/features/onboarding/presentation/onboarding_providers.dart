@@ -100,8 +100,9 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
         clearVerification: verification == null,
         step: initialStep,
       );
-      if (verification?.status == VerificationStatus.approved) {
-        await ref.read(authNotifierProvider.notifier).checkAuth();
+      if (verification?.status == VerificationStatus.approved &&
+          ref.read(authNotifierProvider).user?.isSeller != true) {
+        await ref.read(authNotifierProvider.notifier).refreshUserSilently();
       }
     } catch (e) {
       state = state.copyWith(
@@ -254,8 +255,9 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
 
       await _removeTemporaryImages([frontImage, backImage, selfieImage]);
 
-      // 4. Refresh user profile to check if auto-approved
-      await ref.read(authNotifierProvider.notifier).checkAuth();
+      // 4. Silently refresh user profile/roles to check if auto-approved
+      // without kicking the user out of EkycStatusView.
+      await ref.read(authNotifierProvider.notifier).refreshUserSilently();
       return true;
     } catch (e) {
       if (requestSent) {
@@ -270,7 +272,7 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
               step: 3,
             );
             await _removeTemporaryImages([frontImage, backImage, selfieImage]);
-            await ref.read(authNotifierProvider.notifier).checkAuth();
+            await ref.read(authNotifierProvider.notifier).refreshUserSilently();
             return true;
           }
         } catch (_) {
@@ -355,7 +357,7 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
 
       await _removeTemporaryImages([frontImage, backImage, selfieImage]);
 
-      await ref.read(authNotifierProvider.notifier).checkAuth();
+      await ref.read(authNotifierProvider.notifier).refreshUserSilently();
       return true;
     } catch (e) {
       if (requestSent) {
@@ -372,7 +374,7 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
               step: 3,
             );
             await _removeTemporaryImages([frontImage, backImage, selfieImage]);
-            await ref.read(authNotifierProvider.notifier).checkAuth();
+            await ref.read(authNotifierProvider.notifier).refreshUserSilently();
             return true;
           }
         } catch (_) {

@@ -247,9 +247,11 @@ class SellerProfileScreen extends ConsumerWidget {
                                   child: const Icon(Icons.location_on_outlined, color: AppColors.info, size: 20),
                                 ),
                                 const SizedBox(width: 10),
-                                const Text(
-                                  'Địa chỉ lấy hàng mặc định',
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                                const Expanded(
+                                  child: Text(
+                                    'Địa chỉ lấy hàng mặc định',
+                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                                  ),
                                 ),
                               ],
                             ),
@@ -446,7 +448,14 @@ class SellerProfileScreen extends ConsumerWidget {
                             _buildSettingsTile(
                               icon: Icons.stars_outlined,
                               title: 'Gói Tín Dụng SecondLife',
-                              subtitle: 'Xem bảng chiết khấu & lịch sử nạp credit',
+                              subtitle: 'Mua gói tín dụng đăng tin, AI Chat & định giá',
+                              onTap: () => context.push('/credits/buy'),
+                            ),
+                            const Divider(height: 1, indent: 56),
+                            _buildSettingsTile(
+                              icon: Icons.receipt_long_outlined,
+                              title: 'Sổ Lịch Sử Tín Dụng',
+                              subtitle: 'Theo dõi biến động lượt đăng tin & AI đã dùng',
                               onTap: () => context.push('/credits/ledger'),
                             ),
                             const Divider(height: 1, indent: 56),

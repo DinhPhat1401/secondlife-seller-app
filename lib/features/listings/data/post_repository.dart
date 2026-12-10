@@ -18,10 +18,12 @@ class PostRepository {
     required List<File> photos,
     String? categoryId,
     String? itemId,
-    String? itemCondition,
     String? brand,
-    String? model,
     String? mode,
+    int? shippingWeight,
+    int? shippingLength,
+    int? shippingWidth,
+    int? shippingHeight,
   }) async {
     final formData = FormData();
     final tempFilesToDelete = <File>[];
@@ -101,17 +103,31 @@ class PostRepository {
       if (itemId != null && itemId.isNotEmpty) {
         formData.fields.add(MapEntry('itemId', itemId));
       }
-      if (itemCondition != null && itemCondition.isNotEmpty) {
-        formData.fields.add(MapEntry('itemCondition', itemCondition));
-      }
       if (brand != null && brand.isNotEmpty) {
         formData.fields.add(MapEntry('brand', brand));
       }
-      if (model != null && model.isNotEmpty) {
-        formData.fields.add(MapEntry('model', model));
-      }
       if (mode != null && mode.isNotEmpty) {
         formData.fields.add(MapEntry('mode', mode));
+      }
+      if (shippingWeight != null && shippingWeight > 0) {
+        formData.fields.add(
+          MapEntry('shippingWeight', shippingWeight.toString()),
+        );
+      }
+      if (shippingLength != null && shippingLength > 0) {
+        formData.fields.add(
+          MapEntry('shippingLength', shippingLength.toString()),
+        );
+      }
+      if (shippingWidth != null && shippingWidth > 0) {
+        formData.fields.add(
+          MapEntry('shippingWidth', shippingWidth.toString()),
+        );
+      }
+      if (shippingHeight != null && shippingHeight > 0) {
+        formData.fields.add(
+          MapEntry('shippingHeight', shippingHeight.toString()),
+        );
       }
 
       final response = await client.post<Map<String, dynamic>>(
@@ -357,6 +373,42 @@ class PostRepository {
     );
   }
 
+  /// GET /api/v1/shipping/pickup-address
+  /// Extracts seller pickup latitude & longitude if configured, or null gracefully.
+  Future<({double latitude, double longitude})?>
+      getPickupAddressCoordinates() async {
+    try {
+      final response = await client.get<Map<String, dynamic>>(
+        ApiEndpoints.shippingPickupAddress,
+      );
+      final data = response.data;
+      if (data == null) return null;
+      final payload = data['data'] ?? data;
+      if (payload is! Map<String, dynamic>) return null;
+      final rawLat = payload['latitude'];
+      final rawLng = payload['longitude'];
+      final lat = rawLat is num
+          ? rawLat.toDouble()
+          : double.tryParse(rawLat?.toString() ?? '');
+      final lng = rawLng is num
+          ? rawLng.toDouble()
+          : double.tryParse(rawLng?.toString() ?? '');
+      if (lat != null &&
+          lng != null &&
+          lat.isFinite &&
+          lng.isFinite &&
+          lat >= -90 &&
+          lat <= 90 &&
+          lng >= -180 &&
+          lng <= 180) {
+        return (latitude: lat, longitude: lng);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// GET /api/v1/shipping/vehicles?latitude=&longitude=
   Future<ShippingVehicleCatalogModel> getShippingVehicles({
     double? latitude,
@@ -515,6 +567,24 @@ class PostRepository {
   Future<void> publishInspectedPost(String postId) async {
     await client.post<Map<String, dynamic>>(
       ApiEndpoints.publishInspectedPost(postId),
+    );
+  }
+
+  /// PATCH /api/v1/posts/my-posts/{postId}/availability
+  Future<void> setListingPaused(
+    String postId, {
+    required bool paused,
+  }) async {
+    await client.patch<Map<String, dynamic>>(
+      ApiEndpoints.postAvailability(postId),
+      data: {'paused': paused},
+    );
+  }
+
+  /// POST /api/v1/posts/{postId}/cancel-pending-inspection
+  Future<void> cancelPendingInspection(String postId) async {
+    await client.post<Map<String, dynamic>>(
+      ApiEndpoints.cancelPendingInspection(postId),
     );
   }
 

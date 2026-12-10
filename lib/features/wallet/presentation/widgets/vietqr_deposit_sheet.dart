@@ -88,7 +88,7 @@ class _SellerVietQrDepositSheetState
       try {
         final repo = ref.read(walletRepositoryProvider);
         final completed = await repo.isDepositCompleted(id);
-        if (mounted && id == _depositInfo?['id'] && completed) {
+        if (mounted && id == _depositInfo?['id']?.toString() && completed) {
           _isSuccess = true;
           _pollingTimer?.cancel();
           _countdownTimer?.cancel();
@@ -423,21 +423,45 @@ class _SellerVietQrDepositSheetState
                               width: 224,
                               height: 224,
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.92),
+                                color: Colors.white.withValues(alpha: 0.94),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.block_outlined, color: Colors.red, size: 40),
-                                    SizedBox(height: 6),
-                                    Text(
-                                      'MÃ NẠP ĐÃ HẾT HẠN\nVui lòng tạo mã mới',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 12),
-                                    ),
-                                  ],
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.block_outlined, color: Colors.red, size: 36),
+                                      const SizedBox(height: 6),
+                                      const Text(
+                                        'MÃ NẠP ĐÃ HẾT HẠN\nVui lòng tạo mã mới',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 12),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      ElevatedButton.icon(
+                                        onPressed: _isLoading
+                                            ? null
+                                            : () {
+                                                _pollingTimer?.cancel();
+                                                _countdownTimer?.cancel();
+                                                setState(() {
+                                                  _depositInfo = null;
+                                                  _remainingTime = const Duration(minutes: 15);
+                                                });
+                                              },
+                                        icon: const Icon(Icons.refresh, size: 16),
+                                        label: const Text('Tạo mã QR mới', style: TextStyle(fontSize: 12)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.primary,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                          minimumSize: const Size(0, 34),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -452,7 +476,7 @@ class _SellerVietQrDepositSheetState
                       ),
 
                       Text(
-                        'Số tiền cần chuyển: ${f.format(_depositInfo!['amount'] ?? 0)}',
+                        'Số tiền cần chuyển: ${f.format(num.tryParse('${_depositInfo!['amount'] ?? 0}') ?? 0)}',
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary),
                       ),
                       const SizedBox(height: 10),
@@ -573,7 +597,7 @@ class _SellerVietQrDepositSheetState
       (_depositInfo!['bankAccountNumber'] ?? _depositInfo!['accountNumber'] ?? '').toString(),
     );
     final bank = Uri.encodeComponent((_depositInfo!['bankName'] ?? 'MBBank').toString());
-    final amount = (_depositInfo!['amount'] is num) ? (_depositInfo!['amount'] as num).toInt() : 0;
+    final amount = num.tryParse('${_depositInfo!['amount'] ?? 0}')?.toInt() ?? 0;
     final code = Uri.encodeComponent(
       (_depositInfo!['code'] ?? _depositInfo!['transferContent'] ?? '').toString(),
     );
