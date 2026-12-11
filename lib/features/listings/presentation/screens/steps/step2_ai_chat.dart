@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
+import 'package:secondlife_app_seller/features/credits/presentation/credit_providers.dart';
 import 'package:secondlife_app_seller/features/listings/domain/post_models.dart';
 import 'package:secondlife_app_seller/features/listings/domain/shipping_specs_sync.dart';
 import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
@@ -15,31 +16,30 @@ class Step2AiChat extends ConsumerStatefulWidget {
 }
 
 class _Step2AiChatState extends ConsumerState<Step2AiChat> {
-  final _chatInputController = TextEditingController();
   final Map<int, TextEditingController> _answerControllers = {};
   final _titleController = TextEditingController();
   final _descController = TextEditingController();
 
-  final _chatScrollController = ScrollController();
+  bool _isAiMode = true;
   bool _previewMarkdown = false;
+  String? _aiSuccessNotice;
 
   @override
   void initState() {
     super.initState();
     final state = ref.read(createListingNotifierProvider);
+    _isAiMode = state.initMode != 'manual';
     _titleController.text = state.title;
     _descController.text = state.description;
   }
 
   @override
   void dispose() {
-    _chatInputController.dispose();
     for (final controller in _answerControllers.values) {
       controller.dispose();
     }
     _titleController.dispose();
     _descController.dispose();
-    _chatScrollController.dispose();
     super.dispose();
   }
 
@@ -65,25 +65,6 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
         behavior: SnackBarBehavior.floating,
       ),
     );
-  }
-
-  void _sendMessage([String? quickText]) {
-    if (ref.read(createListingNotifierProvider).isLoading) return;
-    final text = quickText ?? _chatInputController.text;
-    if (text.trim().isEmpty) return;
-
-    ref.read(createListingNotifierProvider.notifier).sendAiMessage(text);
-    _chatInputController.clear();
-
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (_chatScrollController.hasClients) {
-        _chatScrollController.animateTo(
-          _chatScrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
   }
 
   List<String> _answerSuggestions(String question) {
@@ -235,7 +216,20 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     });
   }
 
-  void _sendSurveyAnswers(List<String> questions) {
+  int _answeredCount(List<String> questions) {
+    var count = 0;
+    for (var i = 0; i < questions.length; i++) {
+      if (_answerController(i).text.trim().isNotEmpty) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  Future<void> _handleSendAnswersToAi(List<String> questions) async {
+    final state = ref.read(createListingNotifierProvider);
+    if (state.isLoading) return;
+
     final answers = <String>[];
     for (final entry in questions.asMap().entries) {
       final answer = _answerController(entry.key).text.trim();
@@ -243,17 +237,85 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
         answers.add('${_questionLabel(entry.value)}: $answer');
       }
     }
-    if (answers.isEmpty) {
+
+    if (questions.isNotEmpty && answers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Hãy trả lời ít nhất một câu hỏi trước khi gửi cho AI.',
+            'Vui lòng điền câu trả lời cho ít nhất một câu hỏi trước khi gửi cho AI.',
           ),
+          behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
-    _sendMessage('Câu trả lời khảo sát sản phẩm:\n${answers.join('\n')}');
+
+    // Fallback when there is no active AI session (matches Web FE handleApplyAnswersToDescription)
+    if (state.aiSessionId == null || state.aiSessionId!.isEmpty) {
+      final buffer = StringBuffer();
+      if (_descController.text.trim().isNotEmpty) {
+        buffer.writeln(_descController.text.trim());
+        buffer.writeln();
+      }
+      if (answers.isNotEmpty) {
+        buffer.writeln('**Hiện trạng thực tế sản phẩm:**');
+        for (final line in answers) {
+          buffer.writeln('- $line');
+        }
+      }
+      final applied = buffer.toString().trim();
+      if (applied.isNotEmpty) {
+        setState(() {
+          _descController.text = applied;
+          _aiSuccessNotice =
+              'Đã áp dụng các câu trả lời khảo sát vào mô tả bên dưới.';
+        });
+        ref
+            .read(createListingNotifierProvider.notifier)
+            .setDescription(applied);
+      }
+      return;
+    }
+
+    final extraNote = answers.isNotEmpty
+        ? 'Khảo sát hiện trạng thực tế từ người bán: ${answers.join(', ')}'
+        : null;
+
+    final success = await ref
+        .read(createListingNotifierProvider.notifier)
+        .finalizeDescription(extraNote);
+    if (success && mounted) {
+      final updatedState = ref.read(createListingNotifierProvider);
+      setState(() {
+        _descController.text = updatedState.description;
+        if (updatedState.title.isNotEmpty) {
+          _titleController.text = updatedState.title;
+        }
+        _aiSuccessNotice =
+            'AI đã hoàn thiện mô tả và tiêu đề thành công. Hãy kiểm tra và điều chỉnh bên dưới.';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'AI đã tổng hợp mô tả và tiêu đề thành công! Hãy kiểm tra và điều chỉnh bên dưới.',
+          ),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } else if (mounted) {
+      final err =
+          ref.read(createListingNotifierProvider).errorMessage ??
+          'Không thể tổng hợp bài mô tả từ AI';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
   }
 
   bool _isRedundantStep1Question(String q) {
@@ -286,168 +348,495 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
     return false;
   }
 
-  Widget _buildSurveyQuestions(List<String> questions) {
-    final filteredQuestions = questions
-        .where((q) => !_isRedundantStep1Question(q))
-        .toList();
-    if (filteredQuestions.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildModeSwitcher() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
         children: [
-          const Text(
-            'Câu hỏi về sản phẩm',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: () => setState(() => _isAiMode = false),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: !_isAiMode ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: !_isAiMode
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.edit_note_rounded,
+                      size: 16,
+                      color: !_isAiMode
+                          ? AppColors.textPrimary
+                          : AppColors.textSecondary,
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        'Tự đăng bài',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: !_isAiMode
+                              ? AppColors.textPrimary
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          ...filteredQuestions.asMap().entries.map((entry) {
-            final question = entry.value;
-            return Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${entry.key + 1}. ${_questionLabel(question)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      height: 1.3,
+          const SizedBox(width: 4),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: () => setState(() => _isAiMode = true),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: _isAiMode ? AppColors.primary : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.auto_awesome,
+                      size: 15,
+                      color: _isAiMode
+                          ? Colors.white
+                          : AppColors.textSecondary,
                     ),
-                  ),
-                  const SizedBox(height: 5),
-                  const Text(
-                    'Gợi ý nhanh (chạm để trả lời):',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 5,
-                    runSpacing: 2,
-                    children: _answerSuggestions(question).map((answer) {
-                      final isSelected = _isAnswerSelected(entry.key, answer);
-                      return ActionChip(
-                        visualDensity: VisualDensity.compact,
-                        avatar: Icon(
-                          isSelected ? Icons.check_rounded : Icons.add_rounded,
-                          size: 13,
-                          color: isSelected
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        'Chat với AI',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _isAiMode
                               ? Colors.white
-                              : AppColors.primary,
+                              : AppColors.textSecondary,
                         ),
-                        label: Text(
-                          answer,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isSelected
-                                ? Colors.white
-                                : AppColors.textPrimary,
-                          ),
-                        ),
-                        backgroundColor: isSelected
-                            ? AppColors.primary
-                            : AppColors.primaryLight.withValues(alpha: 0.35),
-                        side: BorderSide(
-                          color: AppColors.primary.withValues(alpha: 0.25),
-                        ),
-                        onPressed: () =>
-                            _toggleAnswerSuggestion(entry.key, answer),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: _answerController(entry.key),
-                    minLines: 1,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      hintText: 'Nhập câu trả lời hoặc chọn gợi ý phía trên',
-                      isDense: true,
-                      filled: true,
-                      fillColor: AppColors.background,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 9,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(9),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          }),
-          if (filteredQuestions.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: ref.read(createListingNotifierProvider).isLoading
-                    ? null
-                    : () => _sendSurveyAnswers(filteredQuestions),
-                icon: const Icon(Icons.auto_awesome, size: 16),
-                label: const Text('Gửi câu trả lời cho AI'),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ],
       ),
     );
   }
 
-  Future<void> _handleFinalize() async {
-    // Credit AI đã được trừ khi khởi tạo phiên ở Bước 1 (mode: 'ai');
-    // không chặn hoàn tất phiên khi chatCredits còn 0.
+  Widget _buildAiQuestionnaireCard(CreateListingState state, int? chatCredits) {
+    final filteredQuestions = state.suggestedQuestions
+        .where((q) => !_isRedundantStep1Question(q))
+        .toList();
+    final answered = _answeredCount(filteredQuestions);
+    final total = filteredQuestions.length;
+    final progress = total > 0 ? answered / total : 0.0;
+    final canSubmit = !state.isLoading &&
+        (filteredQuestions.isEmpty || answered > 0);
 
-    final success = await ref
-        .read(createListingNotifierProvider.notifier)
-        .finalizeDescription();
-    if (success && mounted) {
-      final updatedState = ref.read(createListingNotifierProvider);
-      setState(() {
-        _descController.text = updatedState.description;
-        if (updatedState.title.isNotEmpty) {
-          _titleController.text = updatedState.title;
-        }
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'AI đã tổng hợp mô tả và tiêu đề thành công! Hãy kiểm tra và điều chỉnh bên dưới.',
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } else if (mounted) {
-      final err =
-          ref.read(createListingNotifierProvider).errorMessage ??
-          'Không thể tổng hợp bài mô tả từ AI';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(err),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-        ),
-      );
-    }
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight.withValues(alpha: 0.3),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: const BoxDecoration(
+                    color: AppColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.auto_awesome,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Khảo sát chi tiết sản phẩm cùng AI',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        filteredQuestions.isNotEmpty
+                            ? 'Trả lời câu hỏi bên dưới rồi bấm gửi để AI tự động viết mô tả hoàn chỉnh.'
+                            : 'Bấm nút bên dưới để AI tổng hợp mô tả dựa trên ảnh và thông tin bước 1.',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Progress Bar when questions exist
+          if (filteredQuestions.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Tiến độ: $answered/$total câu đã trả lời',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${(progress * 100).round()}%',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 6,
+                      backgroundColor: AppColors.primaryLight.withValues(
+                        alpha: 0.35,
+                      ),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Question Cards
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: filteredQuestions.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final question = entry.value;
+                  final controller = _answerController(idx);
+                  final hasAnswer = controller.text.trim().isNotEmpty;
+
+                  return Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: hasAnswer
+                            ? AppColors.success.withValues(alpha: 0.55)
+                            : AppColors.border,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 22,
+                              height: 22,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: hasAnswer
+                                    ? AppColors.success
+                                    : AppColors.textPrimary,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: hasAnswer
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    )
+                                  : Text(
+                                      '${idx + 1}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _questionLabel(question),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Gợi ý nhanh (chọn nhiều):',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 2,
+                          children: _answerSuggestions(question).map((answer) {
+                            final isSelected = _isAnswerSelected(idx, answer);
+                            return ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              avatar: Icon(
+                                isSelected
+                                    ? Icons.check_rounded
+                                    : Icons.add_rounded,
+                                size: 13,
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppColors.primary,
+                              ),
+                              label: Text(
+                                answer,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
+                                ),
+                              ),
+                              backgroundColor: isSelected
+                                  ? AppColors.primary
+                                  : AppColors.primaryLight.withValues(
+                                      alpha: 0.35,
+                                    ),
+                              side: BorderSide(
+                                color: AppColors.primary.withValues(
+                                  alpha: 0.25,
+                                ),
+                              ),
+                              onPressed: () =>
+                                  _toggleAnswerSuggestion(idx, answer),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: controller,
+                          minLines: 1,
+                          maxLines: 3,
+                          onChanged: (_) => setState(() {}),
+                          style: const TextStyle(fontSize: 12),
+                          decoration: InputDecoration(
+                            hintText:
+                                'Nhập câu trả lời hoặc chọn gợi ý phía trên',
+                            hintStyle: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.textMuted,
+                            ),
+                            isDense: true,
+                            filled: true,
+                            fillColor: AppColors.background,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 9,
+                            ),
+                            suffixIcon: hasAnswer
+                                ? IconButton(
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 16,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                    onPressed: () {
+                                      setState(() {
+                                        controller.clear();
+                                      });
+                                    },
+                                  )
+                                : null,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(9),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+
+          // Success notice
+          if (_aiSuccessNotice != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.success.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 16,
+                      color: AppColors.success,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _aiSuccessNotice!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.success,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // Single unified Primary Action Button (matches Web FE "Gửi AI hoàn thiện mô tả")
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SlButton(
+                  text: state.isLoading
+                      ? 'AI đang viết mô tả...'
+                      : (chatCredits != null
+                            ? 'Gửi AI hoàn thiện mô tả (-1 credit • còn $chatCredits)'
+                            : 'Gửi AI hoàn thiện mô tả'),
+                  icon: state.isLoading
+                      ? null
+                      : const Icon(Icons.auto_awesome, size: 16),
+                  isLoading: state.isLoading,
+                  onPressed: canSubmit
+                      ? () => _handleSendAnswersToAi(filteredQuestions)
+                      : null,
+                ),
+                if (state.errorMessage != null &&
+                    state.errorMessage!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.errorLight,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      state.errorMessage!,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _proceedToStep3() async {
@@ -511,7 +900,8 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(createListingNotifierProvider);
-    final messages = state.chatMessages;
+    final creditState = ref.watch(creditNotifierProvider);
+    final chatCredits = creditState.balance?.chatCredits;
 
     final w = state.shippingPackage.weightGrams;
     final l = state.shippingPackage.lengthCm;
@@ -524,287 +914,43 @@ class _Step2AiChatState extends ConsumerState<Step2AiChat> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // ==========================================
-          // 1. AI CHAT & SURVEY SECTION
+          // 1. MODE SWITCHER & AI QUESTIONNAIRE (Web FE Parity)
           // ==========================================
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Card Header
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryLight.withValues(alpha: 0.3),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(16),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.smart_toy_outlined,
-                          color: Colors.white,
-                          size: 16,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Trợ Lý AI Phỏng Vấn (-1 Credit)',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                            Text(
-                              'Trả lời ngắn để AI tổng hợp thành bài đăng chuẩn SEO.',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+          _buildModeSwitcher(),
+          const SizedBox(height: 12),
 
-                _buildSurveyQuestions(state.suggestedQuestions),
-
-                // Chat Messages Box
-                Container(
-                  height: 190,
-                  padding: const EdgeInsets.all(12),
-                  child: messages.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Chưa có tin nhắn khảo sát. Bạn có thể tự gõ mô tả bên dưới.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        )
-                      : ListView.builder(
-                          controller: _chatScrollController,
-                          itemCount: messages.length,
-                          itemBuilder: (context, index) {
-                            final msg = messages[index];
-                            final isUser = msg.isUser;
-                            return Align(
-                              alignment: isUser
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
-                              child: Container(
-                                margin: const EdgeInsets.symmetric(vertical: 4),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                constraints: BoxConstraints(
-                                  maxWidth:
-                                      MediaQuery.of(context).size.width * 0.78,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isUser
-                                      ? AppColors.primary
-                                      : AppColors.background,
-                                  borderRadius: BorderRadius.only(
-                                    topLeft: const Radius.circular(12),
-                                    topRight: const Radius.circular(12),
-                                    bottomLeft: Radius.circular(
-                                      isUser ? 12 : 2,
-                                    ),
-                                    bottomRight: Radius.circular(
-                                      isUser ? 2 : 12,
-                                    ),
-                                  ),
-                                  border: isUser
-                                      ? null
-                                      : Border.all(color: AppColors.border),
-                                ),
-                                child: isUser
-                                    ? Text(
-                                        msg.content,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.white,
-                                          height: 1.35,
-                                        ),
-                                      )
-                                    : MarkdownBody(
-                                        data: msg.content,
-                                        shrinkWrap: true,
-                                        styleSheet:
-                                            MarkdownStyleSheet.fromTheme(
-                                              Theme.of(context),
-                                            ).copyWith(
-                                              p: const TextStyle(
-                                                fontSize: 12,
-                                                color: AppColors.textPrimary,
-                                                height: 1.35,
-                                              ),
-                                              strong: const TextStyle(
-                                                fontSize: 12,
-                                                color: AppColors.textPrimary,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                      ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
-
-                // Input Bar
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _chatInputController,
-                          style: const TextStyle(fontSize: 12),
-                          decoration: InputDecoration(
-                            hintText:
-                                'Gõ trả lời (VD: Máy chạy êm, nguyên zin, đủ phụ kiện)...',
-                            hintStyle: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textMuted,
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            filled: true,
-                            fillColor: AppColors.background,
-                            isDense: true,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              borderSide: BorderSide.none,
-                            ),
-                          ),
-                          onSubmitted: (_) => _sendMessage(),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.all(8),
-                          minimumSize: Size.zero,
-                        ),
-                        icon: const Icon(Icons.send_rounded, size: 16),
-                        onPressed:
-                            (state.isLoading || state.aiSessionId == null)
-                            ? null
-                            : () => _sendMessage(),
-                      ),
-                    ],
+          if (_isAiMode)
+            _buildAiQuestionnaireCard(state, chatCredits)
+          else
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: AppColors.textSecondary,
                   ),
-                ),
-
-                // Trigger Finalize Button (stacked for clean 360px mobile layout)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (state.aiSessionId != null &&
-                          state.aiSessionId!.isNotEmpty) ...[
-                        SlButton(
-                          text: 'Hoàn Tất & Sinh Mô Tả AI',
-                          isLoading: state.isLoading,
-                          onPressed: () => _handleFinalize(),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        onPressed: state.isLoading
-                            ? null
-                            : () {
-                                ref
-                                    .read(
-                                      createListingNotifierProvider.notifier,
-                                    )
-                                    .skipToSpecs();
-                                final s = ref.read(
-                                  createListingNotifierProvider,
-                                );
-                                setState(() {
-                                  _descController.text = s.description;
-                                  if (s.title.isNotEmpty) {
-                                    _titleController.text = s.title;
-                                  }
-                                });
-                              },
-                        child: const Text(
-                          'Bỏ qua AI • Tạo khung mô tả mẫu',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (state.errorMessage != null &&
-                    state.errorMessage!.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.errorLight,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        state.errorMessage!,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.error,
-                        ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Bạn đang ở chế độ tự đăng bài. Hãy mô tả cụ thể tình trạng, chức năng và phụ kiện đi kèm bên dưới để hạn chế khiếu nại sau này.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                        height: 1.4,
                       ),
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
           const SizedBox(height: 16),
 
           // ==========================================
