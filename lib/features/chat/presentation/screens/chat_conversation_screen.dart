@@ -1394,7 +1394,7 @@ class _ChatConversationScreenState
               ),
             ] else if (isAccepted) ...[
               const Text(
-                'Hai bên đã thống nhất mức giá này. Đang chờ người mua tiến hành đặt đơn.',
+                'Sản phẩm vẫn mở bán trên sàn cho đến khi người mua thanh toán hoặc đóng phí kiểm định vào Escrow.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,

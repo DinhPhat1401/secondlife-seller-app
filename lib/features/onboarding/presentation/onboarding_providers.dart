@@ -255,9 +255,14 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
 
       await _removeTemporaryImages([frontImage, backImage, selfieImage]);
 
-      // 4. Silently refresh user profile/roles to check if auto-approved
-      // without kicking the user out of EkycStatusView.
-      await ref.read(authNotifierProvider.notifier).refreshUserSilently();
+      // 4. When auto-approved, BE elevates role to SELLER and intentionally
+      // bumps tokenVersion + revokes the old BUYER session. Do NOT call
+      // refreshUserSilently() here or the revoked token will trigger 401 ->
+      // onSessionExpired and kick the user off EkycStatusView before they see
+      // the approval confirmation.
+      if (result.status != VerificationStatus.approved) {
+        await ref.read(authNotifierProvider.notifier).refreshUserSilently();
+      }
       return true;
     } catch (e) {
       if (requestSent) {
@@ -272,7 +277,11 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
               step: 3,
             );
             await _removeTemporaryImages([frontImage, backImage, selfieImage]);
-            await ref.read(authNotifierProvider.notifier).refreshUserSilently();
+            if (latest.status != VerificationStatus.approved) {
+              await ref
+                  .read(authNotifierProvider.notifier)
+                  .refreshUserSilently();
+            }
             return true;
           }
         } catch (_) {
@@ -357,7 +366,9 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
 
       await _removeTemporaryImages([frontImage, backImage, selfieImage]);
 
-      await ref.read(authNotifierProvider.notifier).refreshUserSilently();
+      if (result.status != VerificationStatus.approved) {
+        await ref.read(authNotifierProvider.notifier).refreshUserSilently();
+      }
       return true;
     } catch (e) {
       if (requestSent) {
@@ -374,7 +385,11 @@ class OnboardingNotifier extends Notifier<OnboardingFlowState> {
               step: 3,
             );
             await _removeTemporaryImages([frontImage, backImage, selfieImage]);
-            await ref.read(authNotifierProvider.notifier).refreshUserSilently();
+            if (latest.status != VerificationStatus.approved) {
+              await ref
+                  .read(authNotifierProvider.notifier)
+                  .refreshUserSilently();
+            }
             return true;
           }
         } catch (_) {

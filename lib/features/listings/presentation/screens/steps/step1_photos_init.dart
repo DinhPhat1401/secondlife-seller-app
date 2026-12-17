@@ -316,7 +316,12 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
   void _selectProduct(CategoryModel category, ItemModel item) {
     ref
         .read(createListingNotifierProvider.notifier)
-        .updateBasicSpecs(categoryId: category.id, itemId: item.id);
+        .updateBasicSpecs(
+          categoryId: category.id,
+          itemId: item.id,
+          itemInspectionSupported: item.inspectionSupported,
+          itemMandatoryHighValueInspection: item.mandatoryHighValueInspection,
+        );
     _productSearchController.text = item.name;
     setState(() => _productMatches = []);
   }
@@ -1717,9 +1722,21 @@ class _Step1PhotosInitState extends ConsumerState<Step1PhotosInit> {
                             }).toList(),
                             onChanged: (val) {
                               if (val != null) {
+                                final matchedItem = items
+                                    .where((it) => it.id == val)
+                                    .firstOrNull;
                                 ref
                                     .read(createListingNotifierProvider.notifier)
-                                    .updateBasicSpecs(itemId: val);
+                                    .updateBasicSpecs(
+                                      itemId: val,
+                                      itemInspectionSupported:
+                                          matchedItem?.inspectionSupported ??
+                                          true,
+                                      itemMandatoryHighValueInspection:
+                                          matchedItem
+                                              ?.mandatoryHighValueInspection ??
+                                          true,
+                                    );
                               }
                             },
                           ),

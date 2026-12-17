@@ -171,12 +171,13 @@ class _AddressMapPickerScreenState extends ConsumerState<AddressMapPickerScreen>
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
-                subdomains: const ['a', 'b', 'c'],
-                userAgentPackageName: 'tech.secondlife.seller',
+                urlTemplate:
+                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.secondlife.partner',
                 tileProvider: NetworkTileProvider(
                   headers: {
-                    'User-Agent': 'SecondLifeSellerApp/1.0 (tech.secondlife.seller; contact@secondlife.tech)',
+                    'User-Agent':
+                        'SecondLifeSellerApp/1.0 (com.secondlife.partner)',
                   },
                 ),
               ),

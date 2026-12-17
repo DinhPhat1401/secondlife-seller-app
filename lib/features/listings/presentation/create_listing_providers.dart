@@ -51,6 +51,8 @@ class CreateListingState {
   final double highValueThreshold;
   final bool highValuePolicyLoaded;
   final bool highValuePolicyLoadFailed;
+  final bool itemInspectionSupported;
+  final bool itemMandatoryHighValueInspection;
   final PostSubmitResponseModel? submitResponse;
 
   const CreateListingState({
@@ -92,6 +94,8 @@ class CreateListingState {
     this.highValueThreshold = 0.0,
     this.highValuePolicyLoaded = false,
     this.highValuePolicyLoadFailed = false,
+    this.itemInspectionSupported = true,
+    this.itemMandatoryHighValueInspection = true,
     this.submitResponse,
   });
 
@@ -135,6 +139,8 @@ class CreateListingState {
     double? highValueThreshold,
     bool? highValuePolicyLoaded,
     bool? highValuePolicyLoadFailed,
+    bool? itemInspectionSupported,
+    bool? itemMandatoryHighValueInspection,
     PostSubmitResponseModel? submitResponse,
     bool clearSubmitResponse = false,
   }) {
@@ -183,6 +189,11 @@ class CreateListingState {
           highValuePolicyLoaded ?? this.highValuePolicyLoaded,
       highValuePolicyLoadFailed:
           highValuePolicyLoadFailed ?? this.highValuePolicyLoadFailed,
+      itemInspectionSupported:
+          itemInspectionSupported ?? this.itemInspectionSupported,
+      itemMandatoryHighValueInspection:
+          itemMandatoryHighValueInspection ??
+          this.itemMandatoryHighValueInspection,
       submitResponse: clearSubmitResponse
           ? null
           : (submitResponse ?? this.submitResponse),
@@ -193,7 +204,10 @@ class CreateListingState {
   static const double maxSellingPriceVnd = 1000000000.0;
 
   bool get isHighValueListing =>
-      highValuePolicyLoaded && userPriceVnd > highValueThreshold;
+      highValuePolicyLoaded &&
+      itemInspectionSupported &&
+      itemMandatoryHighValueInspection &&
+      userPriceVnd > highValueThreshold;
 
   bool get isLengthLessThanWidth =>
       shippingPackage.lengthCm > 0 &&
@@ -511,6 +525,8 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
     String? model,
     int? purchaseYear,
     ApplianceCondition? condition,
+    bool? itemInspectionSupported,
+    bool? itemMandatoryHighValueInspection,
   }) {
     state = state.copyWith(
       categoryId: categoryId ?? state.categoryId,
@@ -519,6 +535,11 @@ class CreateListingNotifier extends Notifier<CreateListingState> {
       model: model ?? state.model,
       purchaseYear: purchaseYear ?? state.purchaseYear,
       condition: condition ?? state.condition,
+      itemInspectionSupported:
+          itemInspectionSupported ?? state.itemInspectionSupported,
+      itemMandatoryHighValueInspection:
+          itemMandatoryHighValueInspection ??
+          state.itemMandatoryHighValueInspection,
     );
   }
 

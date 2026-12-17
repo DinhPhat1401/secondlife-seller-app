@@ -57,7 +57,13 @@ class _SellerOnboardingWizardScreenState
 
   Future<void> _checkPendingPolicies({bool force = false}) async {
     if (!mounted) return;
-    if (!ref.read(authNotifierProvider).isAuthenticated) return;
+    final auth = ref.read(authNotifierProvider);
+    if (!auth.isAuthenticated) return;
+    final verificationStatus =
+        ref.read(onboardingNotifierProvider).verification?.status;
+    if (verificationStatus == VerificationStatus.approved && !auth.isSeller) {
+      return;
+    }
     await ref
         .read(policyConsentNotifierProvider.notifier)
         .checkPendingConsent(force: force);

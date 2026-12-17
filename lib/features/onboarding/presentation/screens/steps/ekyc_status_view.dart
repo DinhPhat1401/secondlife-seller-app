@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:secondlife_app_seller/core/theme/app_colors.dart';
+import 'package:secondlife_app_seller/features/auth/presentation/auth_providers.dart';
 import 'package:secondlife_app_seller/features/onboarding/domain/seller_verification_model.dart';
 import 'package:secondlife_app_seller/features/onboarding/presentation/onboarding_providers.dart';
 import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
@@ -49,7 +50,7 @@ class EkycStatusView extends ConsumerWidget {
         iconData = Icons.check_circle_rounded;
         title = 'Đã phê duyệt người bán';
         subtitle =
-            'Chúc mừng! Tài khoản của bạn đã được chứng thực. Bạn đã có đầy đủ quyền đăng bán và quản lý đơn hàng.';
+            'Chúc mừng! Hồ sơ định danh của bạn đã được xác thực thành công và tài khoản đã được nâng cấp lên Người bán. Vui lòng đăng nhập lại để kích hoạt đầy đủ quyền bán hàng.';
         break;
 
       case VerificationStatus.resubmitRequired:
@@ -293,29 +294,43 @@ class EkycStatusView extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (status == VerificationStatus.approved) ...[
-          SlButton(
-            text: 'Vào Trang Bán Hàng',
-            icon: const Icon(
-              Icons.dashboard_outlined,
-              size: 20,
-              color: Colors.white,
+          if (ref.watch(authNotifierProvider).isSeller) ...[
+            SlButton(
+              text: 'Vào Trang Bán Hàng',
+              icon: const Icon(
+                Icons.dashboard_outlined,
+                size: 20,
+                color: Colors.white,
+              ),
+              onPressed: () => context.go('/dashboard'),
             ),
-            onPressed: () => context.go('/dashboard'),
-          ),
-          const SizedBox(height: 12),
-          SlButton(
-            text: 'Đăng Sản Phẩm Mới',
-            type: SlButtonType.outline,
-            icon: const Icon(
-              Icons.add_photo_alternate_outlined,
-              size: 20,
-              color: AppColors.primary,
+            const SizedBox(height: 12),
+            SlButton(
+              text: 'Đăng Sản Phẩm Mới',
+              type: SlButtonType.outline,
+              icon: const Icon(
+                Icons.add_photo_alternate_outlined,
+                size: 20,
+                color: AppColors.primary,
+              ),
+              onPressed: () {
+                ref.read(createListingNotifierProvider.notifier).reset();
+                context.push('/create-listing');
+              },
             ),
-            onPressed: () {
-              ref.read(createListingNotifierProvider.notifier).reset();
-              context.push('/create-listing');
-            },
-          ),
+          ] else ...[
+            SlButton(
+              text: 'Đăng nhập lại để vào Trang Bán Hàng',
+              icon: const Icon(
+                Icons.login_rounded,
+                size: 20,
+                color: Colors.white,
+              ),
+              onPressed: () async {
+                await ref.read(authNotifierProvider.notifier).logout();
+              },
+            ),
+          ],
         ] else if (status == VerificationStatus.resubmitRequired) ...[
           SlButton(
             text: 'Chụp Lại Ảnh Ngay',

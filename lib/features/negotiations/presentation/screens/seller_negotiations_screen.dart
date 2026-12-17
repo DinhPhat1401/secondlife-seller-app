@@ -409,7 +409,7 @@ class _SellerNegotiationsScreenState extends ConsumerState<SellerNegotiationsScr
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Bạn đã đồng ý mức giá này. Chờ người mua thanh toán đặt cọc.',
+                      'Sản phẩm vẫn mở bán trên sàn cho đến khi người mua thanh toán hoặc đóng phí kiểm định vào Escrow.',
                       style: TextStyle(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.w500),
                     ),
                   ),

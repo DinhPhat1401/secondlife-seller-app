@@ -32,6 +32,8 @@ class ItemModel {
   final String? code;
   final String? description;
   final bool selectable;
+  final bool inspectionSupported;
+  final bool mandatoryHighValueInspection;
 
   const ItemModel({
     required this.id,
@@ -41,6 +43,8 @@ class ItemModel {
     this.code,
     this.description,
     this.selectable = true,
+    this.inspectionSupported = true,
+    this.mandatoryHighValueInspection = true,
   });
 
   factory ItemModel.fromJson(Map<String, dynamic> json) {
@@ -60,6 +64,9 @@ class ItemModel {
       code: json['code']?.toString(),
       description: json['description']?.toString(),
       selectable: json['selectable'] != false,
+      inspectionSupported: json['inspectionSupported'] != false,
+      mandatoryHighValueInspection:
+          json['mandatoryHighValueInspection'] != false,
     );
   }
 }
