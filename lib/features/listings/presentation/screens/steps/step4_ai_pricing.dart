@@ -8,6 +8,7 @@ import 'package:secondlife_app_seller/features/listings/presentation/widgets/vnd
 import 'package:secondlife_app_seller/shared/widgets/sl_button.dart';
 import 'package:secondlife_app_seller/shared/widgets/sl_text_field.dart';
 import 'package:secondlife_app_seller/features/listings/presentation/create_listing_providers.dart';
+import 'package:secondlife_app_seller/features/listings/presentation/widgets/valuation_evidence_card.dart';
 
 class Step4AiPricing extends ConsumerStatefulWidget {
   const Step4AiPricing({super.key});
@@ -249,146 +250,156 @@ class _Step4AiPricingState extends ConsumerState<Step4AiPricing> {
 
           // AI Estimation Results Card
           if (est != null) ...[
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppColors.primary.withValues(alpha: 0.3),
+            if (est.abstained) ...[
+              ValuationEvidenceCard(estimation: est),
+              const SizedBox(height: 20),
+            ] else ...[
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.3),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.06),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.06),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Khoảng giá tham khảo',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  const Divider(height: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Khoảng giá tham khảo',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    const Divider(height: 20),
 
-                  // Recommended Price
-                  Center(
-                    child: Column(
+                    // Recommended Price
+                    Center(
+                      child: Column(
+                        children: [
+                          const Text(
+                            'Giá gợi ý',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _currencyFormat.format(est.estimatedPrice),
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Min-Max Range
+                    Row(
                       children: [
-                        const Text(
-                          'Giá gợi ý',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              const Text(
+                                'Khoảng giá thấp',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _currencyFormat.format(est.priceMin),
+                                textAlign: TextAlign.center,
+                                softWrap: true,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _currencyFormat.format(est.estimatedPrice),
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
+                        const Icon(
+                          Icons.arrow_forward,
+                          size: 16,
+                          color: AppColors.textMuted,
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              const Text(
+                                'Khoảng giá cao',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _currencyFormat.format(est.priceMax),
+                                textAlign: TextAlign.center,
+                                softWrap: true,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
 
-                  // Min-Max Range
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            const Text(
-                              'Khoảng giá thấp',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _currencyFormat.format(est.priceMin),
-                              textAlign: TextAlign.center,
-                              softWrap: true,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
+                    if (est.hasEvidenceMetadata) ...[
+                      const SizedBox(height: 14),
+                      ValuationEvidenceCard(estimation: est),
+                    ],
+
+                    if (est.reasoning.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                      ),
-                      const Icon(
-                        Icons.arrow_forward,
-                        size: 16,
-                        color: AppColors.textMuted,
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            const Text(
-                              'Khoảng giá cao',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _currencyFormat.format(est.priceMax),
-                              textAlign: TextAlign.center,
-                              softWrap: true,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Phân tích: ${est.reasoning}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                            height: 1.4,
+                          ),
                         ),
                       ),
                     ],
-                  ),
 
-                  if (est.reasoning.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.background,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        'Phân tích: ${est.reasoning}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                          height: 1.4,
-                        ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.check, size: 16),
+                        label: const Text('Áp dụng mức giá khuyến nghị này'),
+                        onPressed: () => _applyPrice(est.estimatedPrice),
                       ),
                     ),
                   ],
-
-                  const SizedBox(height: 12),
-                  Center(
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.check, size: 16),
-                      label: const Text('Áp dụng mức giá khuyến nghị này'),
-                      onPressed: () => _applyPrice(est.estimatedPrice),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
+              const SizedBox(height: 20),
+            ],
           ],
 
           SlTextField(

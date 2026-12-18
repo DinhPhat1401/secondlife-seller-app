@@ -34,6 +34,8 @@ class ItemModel {
   final bool selectable;
   final bool inspectionSupported;
   final bool mandatoryHighValueInspection;
+  final String pricingRegime;
+  final double? annualDepreciationRate;
 
   const ItemModel({
     required this.id,
@@ -45,6 +47,8 @@ class ItemModel {
     this.selectable = true,
     this.inspectionSupported = true,
     this.mandatoryHighValueInspection = true,
+    this.pricingRegime = 'STANDARD_DEPRECIATION',
+    this.annualDepreciationRate,
   });
 
   factory ItemModel.fromJson(Map<String, dynamic> json) {
@@ -67,6 +71,10 @@ class ItemModel {
       inspectionSupported: json['inspectionSupported'] != false,
       mandatoryHighValueInspection:
           json['mandatoryHighValueInspection'] != false,
+      pricingRegime:
+          (json['pricingRegime'] ?? 'STANDARD_DEPRECIATION').toString(),
+      annualDepreciationRate: (json['annualDepreciationRate'] as num?)
+          ?.toDouble(),
     );
   }
 }

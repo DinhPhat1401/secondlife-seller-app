@@ -149,6 +149,59 @@ class AiChatMessageModel {
   });
 }
 
+class ValuationEvidenceItemModel {
+  final String sourceTier;
+  final String title;
+  final double? priceMin;
+  final double? priceMax;
+  final double? referencePrice;
+  final String sourceName;
+  final String? sourceUrl;
+  final DateTime? recordedAt;
+  final double? similarityScore;
+
+  const ValuationEvidenceItemModel({
+    required this.sourceTier,
+    required this.title,
+    this.priceMin,
+    this.priceMax,
+    this.referencePrice,
+    required this.sourceName,
+    this.sourceUrl,
+    this.recordedAt,
+    this.similarityScore,
+  });
+
+  String get sourceTierLabel {
+    switch (sourceTier.toUpperCase()) {
+      case 'INTERNAL_COMPARABLE':
+        return 'Giao dịch nội sàn';
+      case 'ADMIN_BENCHMARK':
+        return 'Chuẩn giá RAG hệ thống';
+      case 'WEB_GROUNDING':
+        return 'Nguồn thị trường web';
+      default:
+        return 'Nguồn tham chiếu';
+    }
+  }
+
+  factory ValuationEvidenceItemModel.fromJson(Map<String, dynamic> json) {
+    return ValuationEvidenceItemModel(
+      sourceTier: (json['sourceTier'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      priceMin: (json['priceMin'] as num?)?.toDouble(),
+      priceMax: (json['priceMax'] as num?)?.toDouble(),
+      referencePrice: (json['referencePrice'] as num?)?.toDouble(),
+      sourceName: (json['sourceName'] ?? '').toString(),
+      sourceUrl: json['sourceUrl']?.toString(),
+      recordedAt: json['recordedAt'] != null
+          ? DateTime.tryParse(json['recordedAt'].toString())
+          : null,
+      similarityScore: (json['similarityScore'] as num?)?.toDouble(),
+    );
+  }
+}
+
 class AiPriceEstimationModel {
   final double estimatedPrice;
   final double priceMin;
@@ -156,6 +209,17 @@ class AiPriceEstimationModel {
   final double confidence;
   final String reasoning;
   final String currency;
+  final String? confidenceLevel;
+  final int? confidenceScore;
+  final String? pricingRegime;
+  final bool abstained;
+  final bool guardrailApplied;
+  final String? guardrailNote;
+  final String? evidenceSummary;
+  final int comparableCount;
+  final int benchmarkCount;
+  final int webSourceCount;
+  final List<ValuationEvidenceItemModel> evidences;
 
   const AiPriceEstimationModel({
     this.estimatedPrice = 0.0,
@@ -164,12 +228,79 @@ class AiPriceEstimationModel {
     this.confidence = 0.0,
     this.reasoning = '',
     this.currency = 'VND',
+    this.confidenceLevel,
+    this.confidenceScore,
+    this.pricingRegime,
+    this.abstained = false,
+    this.guardrailApplied = false,
+    this.guardrailNote,
+    this.evidenceSummary,
+    this.comparableCount = 0,
+    this.benchmarkCount = 0,
+    this.webSourceCount = 0,
+    this.evidences = const [],
   });
+
+  bool get hasEvidenceMetadata =>
+      confidenceLevel != null ||
+      pricingRegime != null ||
+      abstained ||
+      (guardrailNote != null && guardrailNote!.isNotEmpty) ||
+      (evidenceSummary != null && evidenceSummary!.isNotEmpty) ||
+      comparableCount > 0 ||
+      benchmarkCount > 0 ||
+      webSourceCount > 0 ||
+      evidences.isNotEmpty;
+
+  String get confidenceLevelLabel {
+    switch ((confidenceLevel ?? '').toUpperCase()) {
+      case 'HIGH':
+        return 'Cao';
+      case 'MEDIUM':
+        return 'Trung bình';
+      case 'LOW':
+        return 'Thấp';
+      case 'INSUFFICIENT_DATA':
+        return 'Chưa đủ dữ liệu';
+      default:
+        return 'Tham khảo';
+    }
+  }
+
+  String get pricingRegimeLabel {
+    switch ((pricingRegime ?? 'STANDARD_DEPRECIATION').toUpperCase()) {
+      case 'MARKET_INDEXED':
+        return 'Theo giá thị trường';
+      case 'APPRECIATING_OR_COLLECTIBLE':
+        return 'Hàng sưu tầm / Có thể tăng giá';
+      default:
+        return 'Khấu hao chuẩn';
+    }
+  }
 
   factory AiPriceEstimationModel.fromJson(Map<String, dynamic> json) {
     final payload = (json['data'] is Map<String, dynamic>)
         ? json['data'] as Map<String, dynamic>
         : json;
+    final rawEvidences = payload['evidences'];
+    final parsedEvidences = rawEvidences is List
+        ? rawEvidences
+            .whereType<Map>()
+            .map(
+              (e) => ValuationEvidenceItemModel.fromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList()
+        : const <ValuationEvidenceItemModel>[];
+
+    int readInt(String key) {
+      final v = payload[key];
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v) ?? 0;
+      return 0;
+    }
+
     return AiPriceEstimationModel(
       estimatedPrice:
           (payload['estimatedPrice'] ?? payload['suggestedPrice'] as num?)
@@ -187,6 +318,17 @@ class AiPriceEstimationModel {
       reasoning: (payload['reasoning'] ?? payload['expectedSellTime'] ?? '')
           .toString(),
       currency: payload['currency'] ?? 'VND',
+      confidenceLevel: payload['confidenceLevel']?.toString(),
+      confidenceScore: (payload['confidenceScore'] as num?)?.toInt(),
+      pricingRegime: payload['pricingRegime']?.toString(),
+      abstained: payload['abstained'] == true,
+      guardrailApplied: payload['guardrailApplied'] == true,
+      guardrailNote: payload['guardrailNote']?.toString(),
+      evidenceSummary: payload['evidenceSummary']?.toString(),
+      comparableCount: readInt('comparableCount'),
+      benchmarkCount: readInt('benchmarkCount'),
+      webSourceCount: readInt('webSourceCount'),
+      evidences: parsedEvidences,
     );
   }
 }
